@@ -6,63 +6,48 @@
 <title>AI 视频制片 Agent · 演示</title>
 <style>
   :root {
-    --navy: #1f3864;
-    --navy-soft: #e9eff6;
-    --ink: #1a1a1a;
-    --grey: #6b7280;
-    --line: #e3e8ef;
-    --bg: #f5f7fa;
-    --ok: #15803d;
-    --ok-bg: #ecfdf3;
-    --warn: #b45309;
-    --warn-bg: #fffbeb;
-    --bad: #b91c1c;
-    --bad-bg: #fef2f2;
-    --accent: #2563eb;
+    --navy: #1f3864; --navy-soft: #e9eff6; --ink: #1a1a1a; --grey: #6b7280;
+    --line: #e3e8ef; --bg: #f5f7fa; --ok: #15803d; --ok-bg: #ecfdf3;
+    --warn: #b45309; --warn-bg: #fffbeb; --bad: #b91c1c; --bad-bg: #fef2f2;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-  }
-  header {
-    background: #fff; border-bottom: 1px solid var(--line);
-    padding: 18px 32px; display: flex; align-items: center; justify-content: space-between;
-    position: sticky; top: 0; z-index: 10;
-  }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  header { background: #fff; border-bottom: 1px solid var(--line); padding: 16px 32px;
+    display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 20; }
   h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
   header .sub { color: var(--grey); font-size: 12.5px; margin-top: 2px; }
-  .btn {
-    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  .hdr-right { display: flex; align-items: center; gap: 10px; }
+  .btn { border: 1px solid var(--line); background: #fff; color: var(--ink);
     padding: 7px 14px; border-radius: 7px; cursor: pointer; font-size: 13px;
-    transition: .15s; font-family: inherit;
-  }
+    transition: .15s; font-family: inherit; white-space: nowrap; }
   .btn:hover { border-color: #c7d2e0; background: #fafbfd; }
   .btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
   .btn.primary:hover { background: #24457a; }
   .btn.danger { background: #fff; border-color: #f0c2c2; color: var(--bad); }
-  .btn.danger:hover { background: var(--bad-bg); }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.sm { padding: 5px 10px; font-size: 12.5px; }
 
-  main { padding: 22px 32px 60px; max-width: 1280px; margin: 0 auto; }
-  .card {
-    background: #fff; border: 1px solid var(--line); border-radius: 12px;
-    padding: 18px 20px; margin-bottom: 18px;
-  }
-  .card h2 {
-    font-size: 14px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px;
-  }
-  .card h2::before {
-    content: ""; width: 4px; height: 14px; background: var(--navy); border-radius: 2px;
-  }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--grey); background: #fff; }
+  .pill.on { background: var(--ok-bg); border-color: #cfe3d6; color: var(--ok); }
+  .pill.off { background: var(--warn-bg); border-color: #f3d9a4; color: var(--warn); }
+
+  main { padding: 20px 32px 60px; max-width: 1280px; margin: 0 auto; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 14px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+  .card h2::before { content: ""; width: 4px; height: 14px; background: var(--navy); border-radius: 2px; }
   .card .hint { color: var(--grey); font-size: 12.5px; margin: 0 0 14px 12px; }
 
-  /* 流程 */
+  textarea { width: 100%; min-height: 86px; border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; font: inherit; font-size: 13px; resize: vertical; background: #fbfcfe; }
+  textarea:focus { outline: 2px solid rgba(37,99,235,.15); border-color: #b9c9e4; }
+
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .meta { font-size: 12.5px; color: var(--grey); }
+  .meta b { color: var(--ink); }
+
   .flow { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
-  .node {
-    flex: 1 1 150px; border: 1px solid var(--line); border-radius: 10px;
-    padding: 12px 14px; background: #fbfcfe; position: relative;
-  }
+  .node { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fbfcfe; }
   .node .idx { font-size: 11px; color: var(--grey); letter-spacing: .5px; }
   .node .name { font-weight: 600; margin-top: 3px; font-size: 13.5px; }
   .node.done { border-color: #cfe3d6; background: var(--ok-bg); }
@@ -71,36 +56,27 @@
   .node.current .name { color: var(--navy); }
   .stage-line { margin-top: 12px; font-size: 13px; color: var(--grey); }
   .stage-line b { color: var(--ink); }
-  .badge {
-    display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px;
-    border: 1px solid var(--line); background: #fff; color: var(--grey);
-  }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); background: #fff; color: var(--grey); }
   .badge.wait { background: var(--warn-bg); border-color: #f3d9a4; color: var(--warn); }
   .badge.ok { background: var(--ok-bg); border-color: #cfe3d6; color: var(--ok); }
-
-  /* 事件按钮 */
   .events { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .events .label { color: var(--grey); font-size: 12.5px; align-self: center; margin-right: 4px; }
 
-  /* 表格 */
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef1f5; }
   th { color: var(--grey); font-weight: 500; font-size: 12px; background: #fafbfd; }
   tr:last-child td { border-bottom: none; }
   .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
-
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 980px) { .grid2 { grid-template-columns: 1fr; } }
 
-  /* 指标 */
   .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 4px 0 14px; }
   .kpi { background: #fbfcfe; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .kpi .k { font-size: 11.5px; color: var(--grey); }
   .kpi .v { font-size: 17px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
   .kpi .v small { font-size: 11px; font-weight: 400; color: var(--grey); }
 
-  /* 预算条 */
   .bar { height: 10px; border-radius: 999px; background: #eef1f5; overflow: hidden; display: flex; margin: 8px 0 6px; }
   .bar i { display: block; height: 100%; }
   .bar .spent { background: var(--navy); }
@@ -108,22 +84,37 @@
   .legend { font-size: 12px; color: var(--grey); display: flex; gap: 14px; }
   .legend span::before { content: "■"; margin-right: 5px; }
 
-  /* 状态提示 */
   .issues { margin: 10px 0 0; padding: 0; list-style: none; }
-  .issues li {
-    background: var(--bad-bg); border: 1px solid #f5cdcd; color: var(--bad);
-    padding: 7px 11px; border-radius: 7px; margin-bottom: 6px; font-size: 12.5px;
-  }
+  .issues li { background: var(--bad-bg); border: 1px solid #f5cdcd; color: var(--bad);
+    padding: 7px 11px; border-radius: 7px; margin-bottom: 6px; font-size: 12.5px; }
   .ok-line { color: var(--ok); font-size: 13px; }
-  .toast {
-    position: fixed; right: 24px; bottom: 24px; max-width: 420px;
-    background: #fff; border: 1px solid #f5cdcd; border-left: 4px solid var(--bad);
-    color: var(--bad); padding: 12px 16px; border-radius: 9px;
-    box-shadow: 0 8px 24px rgba(20,30,50,.12); font-size: 13px; display: none;
-  }
-  .toast.show { display: block; }
   .muted { color: var(--grey); font-size: 12.5px; }
-  .pill { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--navy-soft); color: var(--navy); }
+
+  .toast { position: fixed; right: 24px; bottom: 24px; max-width: 420px; background: #fff;
+    border: 1px solid #f5cdcd; border-left: 4px solid var(--bad); color: var(--bad);
+    padding: 12px 16px; border-radius: 9px; box-shadow: 0 8px 24px rgba(20,30,50,.12);
+    font-size: 13px; display: none; z-index: 60; }
+  .toast.show { display: block; }
+
+  /* 设置面板 */
+  .overlay { position: fixed; inset: 0; background: rgba(16,24,40,.38); display: none;
+    align-items: flex-start; justify-content: flex-end; padding: 64px 24px 24px; z-index: 50; }
+  .overlay.show { display: flex; }
+  .panel { width: 460px; max-width: 100%; background: #fff; border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(16,24,40,.25); padding: 20px 22px 18px; max-height: calc(100vh - 96px); overflow: auto; }
+  .panel h3 { margin: 0 0 4px; font-size: 15px; }
+  .panel .desc { color: var(--grey); font-size: 12.5px; margin-bottom: 16px; }
+  .panel .group { border-top: 1px dashed var(--line); padding-top: 14px; margin-top: 14px; }
+  .panel .group:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+  .panel .group-title { font-size: 12.5px; font-weight: 650; color: var(--navy); margin-bottom: 8px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 12px; color: var(--grey); margin-bottom: 4px; }
+  .field input { width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px;
+    font: inherit; font-size: 13px; background: #fbfcfe; }
+  .field input:focus { outline: 2px solid rgba(37,99,235,.15); border-color: #b9c9e4; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--grey); margin: 12px 0 4px; }
+  .panel .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  .tip { font-size: 12px; color: var(--grey); background: var(--navy-soft); border-radius: 8px; padding: 9px 11px; margin-top: 12px; line-height: 1.5; }
 </style>
 </head>
 <body>
@@ -132,13 +123,26 @@
     <h1>AI 视频制片 Agent</h1>
     <div class="sub">剧本 → 形象定板 → 分镜定板 → 生成 → 合成；改稿只重做受影响的镜头</div>
   </div>
-  <div>
+  <div class="hdr-right">
+    <span class="pill" id="keyPill">LLM 未配置</span>
+    <button class="btn" onclick="openSettings()">⚙ 设置</button>
     <button class="btn" onclick="resetDemo()">重置演示</button>
   </div>
 </header>
 
 <main>
-  <!-- 流程 / 状态机 -->
+  <!-- 剧本输入 -->
+  <section class="card">
+    <h2>剧本 → 分镜计划</h2>
+    <p class="hint">配置了 LLM 就走模型解析（严格校验 + 失败重试一次）；没配置或调用失败走规则兜底，保证永远出得来分镜。</p>
+    <textarea id="scriptBox" placeholder="粘贴剧本，或直接点「生成分镜」使用示例剧本"></textarea>
+    <div class="row">
+      <button class="btn primary" onclick="generatePlan()" id="planBtn">生成分镜</button>
+      <label class="check" style="margin:0"><input type="checkbox" id="useLlm" checked /> 使用 LLM（未配置时自动兜底）</label>
+      <span class="meta" id="planMeta"></span>
+    </div>
+  </section>
+
   <section class="card">
     <h2>任务流程与状态机</h2>
     <p class="hint">两次定板是持久化挂起态；生成只能发生在「分镜定板」之后——由状态转移表结构保证，不是靠 if 判断。</p>
@@ -148,7 +152,6 @@
   </section>
 
   <div class="grid2">
-    <!-- 计划与校验 -->
     <section class="card">
       <h2>制作计划与校验</h2>
       <p class="hint">模型产出的计划必须先过 6 项不变量：时长、镜头数、运镜白名单、角色版本绑定、预算上限。</p>
@@ -162,10 +165,9 @@
       <div style="margin-top:12px" id="validateBox"></div>
     </section>
 
-    <!-- 报价与预算 -->
     <section class="card">
       <h2>报价与预算</h2>
-      <p class="hint">期望成本 = 单价 ÷ 一次通过率；给区间不给单值，执行前冻结额度、完成后结算。</p>
+      <p class="hint">期望成本 = 单价 ÷ 一次通过率；给区间不给单值，执行前冻结额度、完成后结算（同计划同档位走缓存）。</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px" id="models"></div>
       <div class="kpis" id="quoteKpis"></div>
       <div id="quoteBox"></div>
@@ -173,18 +175,16 @@
     </section>
   </div>
 
-  <!-- 影响面 -->
   <section class="card">
     <h2>改稿影响面</h2>
     <p class="hint">镜头绑定 (character_id, version)。角色升版后，只需重做引用了旧版本的镜头，不必整片重跑。</p>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <div class="row" style="margin-top:0">
       <span class="muted">把「主角·林」从 v1 升级到 v2（换发型）</span>
-      <button class="btn primary" onclick="runImpact()">计算影响面</button>
+      <button class="btn primary sm" onclick="runImpact()">计算影响面</button>
     </div>
     <div id="impactBox" style="margin-top:14px"></div>
   </section>
 
-  <!-- 事件流 -->
   <section class="card">
     <h2>状态转移记录</h2>
     <p class="hint">每次转移都写入 history，可落库、可回放。</p>
@@ -197,10 +197,60 @@
   </section>
 </main>
 
+<!-- 设置浮层 -->
+<div class="overlay" id="overlay" onclick="if(event.target===this)closeSettings()">
+  <div class="panel">
+    <h3>设置</h3>
+    <div class="desc">密钥只保存在本机，接口返回一律掩码。保存后后端会记住，不会每次生成重新读取。</div>
+
+    <div class="group">
+      <div class="group-title">剧本解析（OpenAI 兼容接口）</div>
+      <div class="field">
+        <label>Base URL</label>
+        <input id="llmBase" placeholder="https://api.deepseek.com/v1" />
+      </div>
+      <div class="field">
+        <label>API Key</label>
+        <input id="llmKey" type="password" placeholder="sk-..." autocomplete="off" />
+      </div>
+      <div class="field">
+        <label>模型</label>
+        <input id="llmModel" placeholder="deepseek-chat" />
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">视频生成（预留）</div>
+      <div class="field">
+        <label>Base URL</label>
+        <input id="videoBase" placeholder="填入后用于生成链路" />
+      </div>
+      <div class="field">
+        <label>API Key</label>
+        <input id="videoKey" type="password" placeholder="未接入时留空" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label>模型</label>
+        <input id="videoModel" placeholder="可选" />
+      </div>
+    </div>
+
+    <label class="check"><input type="checkbox" id="persistChk" checked /> 记住到本机（写入 .secrets.json，已 gitignore）</label>
+    <div class="tip">留空的字段不会覆盖已保存的值；输入框里的 <span class="mono">****abcd</span> 表示已配置，保持不动即可。</div>
+
+    <div class="actions">
+      <button class="btn danger" onclick="clearSettings()">清空</button>
+      <button class="btn" onclick="closeSettings()">取消</button>
+      <button class="btn primary" onclick="saveSettings()">保存</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
 const fmt = (n) => (typeof n === "number" ? n.toFixed(2) : n);
+let S = null;
 
 async function api(path, body) {
   const res = await fetch(path, {
@@ -221,75 +271,115 @@ function toast(msg) {
   el._t = setTimeout(() => el.classList.remove("show"), 4200);
 }
 
-function renderFlow(state) {
-  const box = document.getElementById("flow");
-  box.innerHTML = state.flow
-    .map((f, i) => `
-      <div class="node ${f.status}">
-        <div class="idx">STEP ${i + 1}</div>
-        <div class="name">${f.label}</div>
-      </div>`)
-    .join("");
+/* ---------- 设置 ---------- */
+function openSettings() {
+  const m = S && S.settings ? S.settings.masked : {};
+  document.getElementById("llmBase").value = m.llm_base_url || "";
+  document.getElementById("llmKey").value = m.llm_api_key || "";
+  document.getElementById("llmModel").value = m.llm_model || "";
+  document.getElementById("videoBase").value = m.video_base_url || "";
+  document.getElementById("videoKey").value = m.video_api_key || "";
+  document.getElementById("videoModel").value = m.video_model || "";
+  document.getElementById("persistChk").checked = !(S && S.settings && S.settings.persisted === false);
+  document.getElementById("overlay").classList.add("show");
+}
+function closeSettings() { document.getElementById("overlay").classList.remove("show"); }
 
-  const badge = state.waiting_human
-    ? '<span class="badge wait">等待人工审批</span>'
-    : state.terminal
-      ? '<span class="badge ok">已结束</span>'
-      : '<span class="badge">自动推进中</span>';
-  document.getElementById("stageLine").innerHTML =
-    `当前阶段：<b>${state.stage_label}</b> ${badge} <span class="mono muted">(${state.stage})</span>`;
+async function saveSettings() {
+  const val = (id) => document.getElementById(id).value.trim();
+  const body = {
+    llm_base_url: val("llmBase"),
+    llm_api_key: val("llmKey"),
+    llm_model: val("llmModel"),
+    video_base_url: val("videoBase"),
+    video_api_key: val("videoKey"),
+    video_model: val("videoModel"),
+    persist: document.getElementById("persistChk").checked,
+  };
+  try {
+    render(await api("/api/settings", body));
+    closeSettings();
+    toastOk("已保存：后端已记住，后续调用不再读配置文件");
+  } catch (e) { toast(e.message); }
 }
 
-function renderEvents(state) {
-  const box = document.getElementById("events");
-  if (!state.events.length) {
-    box.innerHTML = '<span class="label">无可用事件（终态）</span>';
-    return;
+async function clearSettings() {
+  try {
+    render(await api("/api/settings/clear", {}));
+    closeSettings();
+  } catch (e) { toast(e.message); }
+}
+
+function renderSettings(s) {
+  const pill = document.getElementById("keyPill");
+  if (s.llm_ready) {
+    pill.textContent = "LLM 已配置";
+    pill.className = "pill on";
+  } else {
+    pill.textContent = "LLM 未配置（走兜底）";
+    pill.className = "pill off";
   }
-  box.innerHTML = '<span class="label">可触发事件：</span>' + state.events
-    .map((e) => {
-      const expensive = e.event === "start_generate";
-      const cls = expensive ? "btn danger" : "btn";
-      return `<button class="${cls}" onclick="fire('${e.event}')">${e.label}</button>`;
-    })
-    .join("");
 }
 
-function renderPlan(state) {
-  const p = state.plan;
+/* ---------- 剧本 ---------- */
+async function generatePlan() {
+  const btn = document.getElementById("planBtn");
+  btn.disabled = true;
+  btn.textContent = "生成中…";
+  try {
+    const script = document.getElementById("scriptBox").value;
+    render(await api("/api/plan", { script, use_llm: document.getElementById("useLlm").checked }));
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; btn.textContent = "生成分镜"; }
+}
+
+function renderPlanMeta(s) {
+  const box = document.getElementById("planMeta");
+  if (!s.plan_meta) { box.textContent = ""; return; }
+  const src = s.plan_meta.source === "llm" ? "LLM 解析" : "规则兜底";
+  box.innerHTML = `来源：<b>${src}</b>　耗时：<b>${s.plan_meta.elapsed_ms} ms</b>　镜头：<b>${s.plan_meta.shot_count}</b>`
+    + (s.plan_meta.note ? `　<span class="muted">${s.plan_meta.note}</span>` : "");
+}
+
+/* ---------- 其余面板 ---------- */
+function renderFlow(s) {
+  document.getElementById("flow").innerHTML = s.flow.map((f, i) => `
+      <div class="node ${f.status}"><div class="idx">STEP ${i + 1}</div><div class="name">${f.label}</div></div>`).join("");
+  const badge = s.waiting_human ? '<span class="badge wait">等待人工审批</span>'
+    : s.terminal ? '<span class="badge ok">已结束</span>' : '<span class="badge">自动推进中</span>';
+  document.getElementById("stageLine").innerHTML =
+    `当前阶段：<b>${s.stage_label}</b> ${badge} <span class="mono muted">(${s.stage})</span>`;
+}
+
+function renderEvents(s) {
+  const box = document.getElementById("events");
+  if (!s.events.length) { box.innerHTML = '<span class="label">无可用事件（终态）</span>'; return; }
+  box.innerHTML = '<span class="label">可触发事件：</span>' + s.events.map((e) => {
+    const cls = e.event === "start_generate" ? "btn danger" : "btn";
+    return `<button class="${cls}" onclick="fire('${e.event}')">${e.label}</button>`;
+  }).join("");
+}
+
+function renderPlan(s) {
+  const p = s.plan;
   document.getElementById("planKpis").innerHTML = `
     <div class="kpi"><div class="k">镜头数</div><div class="v">${p.shot_count} <small>个</small></div></div>
     <div class="kpi"><div class="k">总时长</div><div class="v">${p.total_duration} <small>秒</small></div></div>
     <div class="kpi"><div class="k">预算上限</div><div class="v">¥${fmt(p.budget_cap)}</div></div>`;
-
-  document.querySelector("#planTable tbody").innerHTML = p.shots
-    .map((s) => `
-      <tr>
-        <td class="mono">${s.shot_id}</td>
-        <td class="num">${s.duration}s</td>
-        <td>${s.shot_size}</td>
-        <td>${s.camera_move}</td>
-        <td>${s.characters.length ? s.characters.join(", ") : '<span class="muted">空镜</span>'}</td>
-      </tr>`)
-    .join("");
-
+  document.querySelector("#planTable tbody").innerHTML = p.shots.map((x) => `
+      <tr><td class="mono">${x.shot_id}</td><td class="num">${x.duration}s</td><td>${x.shot_size}</td>
+      <td>${x.camera_move}</td><td>${x.characters.length ? x.characters.join(", ") : '<span class="muted">空镜</span>'}</td></tr>`).join("");
   const box = document.getElementById("validateBox");
-  if (!state.issues.length) {
-    box.innerHTML = '<div class="ok-line">✓ 6 项不变量校验通过（时长区间 / 总时长 / 镜头数 / 运镜白名单 / 角色版本绑定 / 预算上限）</div>';
-  } else {
-    box.innerHTML = '<ul class="issues">' + state.issues.map((i) => `<li>${i}</li>`).join("") + "</ul>";
-  }
+  box.innerHTML = s.issues.length
+    ? '<ul class="issues">' + s.issues.map((i) => `<li>${i}</li>`).join("") + "</ul>"
+    : '<div class="ok-line">✓ 6 项不变量校验通过（时长区间 / 总时长 / 镜头数 / 运镜白名单 / 角色版本绑定 / 预算上限）</div>';
 }
 
-function renderPricing(state) {
-  document.getElementById("models").innerHTML = state.models
-    .map((m) => `
-      <button class="btn ${m.key === state.model_key ? "primary" : ""}" onclick="setModel('${m.key}')">
-        ${m.model_id}　¥${m.unit_price}/秒
-      </button>`)
-    .join("");
-
-  const e = state.estimate;
+function renderPricing(s) {
+  document.getElementById("models").innerHTML = s.models.map((m) => `
+      <button class="btn ${m.key === s.model_key ? "primary" : ""}" onclick="setModel('${m.key}')">
+        ${m.model_id}　¥${m.unit_price}/秒</button>`).join("");
+  const e = s.estimate;
   if (!e) {
     document.getElementById("quoteKpis").innerHTML = "";
     document.getElementById("quoteBox").innerHTML = '<div class="muted">当前档位无法为计划报价</div>';
@@ -298,90 +388,62 @@ function renderPricing(state) {
       <div class="kpi"><div class="k">有效一次通过率</div><div class="v">${(e.pass_rate * 100).toFixed(0)}<small>%</small></div></div>
       <div class="kpi"><div class="k">期望成本</div><div class="v">¥${fmt(e.expected)}</div></div>
       <div class="kpi"><div class="k">报价区间</div><div class="v" style="font-size:14px">¥${fmt(e.min)}–${fmt(e.max)}</div></div>`;
-
-    const q = state.quote;
+    const q = s.quote;
     document.getElementById("quoteBox").innerHTML = q
       ? `<div class="muted">报价快照 <span class="mono">${q.quote_id}</span> · ${q.model_id} · 有效期至 ${q.valid_until.replace("T", " ")}</div>
-         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-           <button class="btn primary" onclick="holdBudget(${e.max})">冻结 ¥${fmt(e.max)}</button>
-         </div>`
-      : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
-           <button class="btn primary" onclick="createQuote()">生成报价快照</button>
-         </div>`;
+         <div style="margin-top:10px"><button class="btn primary" onclick="holdBudget(${e.max})">冻结 ¥${fmt(e.max)}</button></div>`
+      : `<div style="margin-top:6px"><button class="btn primary" onclick="createQuote()">生成报价快照</button></div>`;
   }
-
-  const b = state.budget;
-  const pct = (n) => Math.min(100, (n / b.cap) * 100);
+  const b = s.budget, pct = (n) => Math.min(100, (n / b.cap) * 100);
   document.getElementById("budgetBox").innerHTML = `
     <div class="muted">额度：上限 ¥${fmt(b.cap)} · 冻结 ¥${fmt(b.reserved)} · 已花 ¥${fmt(b.spent)} · 可用 ¥${fmt(b.available)}</div>
-    <div class="bar">
-      <i class="spent" style="width:${pct(b.spent)}%"></i>
-      <i class="reserved" style="width:${pct(b.reserved)}%"></i>
-    </div>
+    <div class="bar"><i class="spent" style="width:${pct(b.spent)}%"></i><i class="reserved" style="width:${pct(b.reserved)}%"></i></div>
     <div class="legend"><span>已结算</span><span>冻结中</span></div>
-    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn" onclick="settleBudget(${e ? e.expected : 0})" ${b.reserved > 0 ? "" : "disabled"}>
-        按实际 ¥${fmt(e ? e.expected : 0)} 结算并释放
-      </button>
-    </div>`;
+    <div style="margin-top:12px"><button class="btn" onclick="settleBudget(${e ? e.expected : 0})" ${b.reserved > 0 ? "" : "disabled"}>
+      按实际 ¥${fmt(e ? e.expected : 0)} 结算并释放</button></div>`;
 }
 
-function renderHistory(state) {
-  document.querySelector("#histTable tbody").innerHTML = state.history
-    .map((h, i) => `
-      <tr>
-        <td class="num">${i}</td>
-        <td>${h.stage}</td>
-        <td class="mono">${h.event}</td>
-        <td class="muted mono">${(h.at || "").replace("T", " ").slice(0, 19)}</td>
-      </tr>`)
-    .join("");
+function renderHistory(s) {
+  document.querySelector("#histTable tbody").innerHTML = s.history.map((h, i) => `
+      <tr><td class="num">${i}</td><td>${h.stage}</td><td class="mono">${h.event}</td>
+      <td class="muted mono">${(h.at || "").replace("T", " ").slice(0, 19)}</td></tr>`).join("");
 }
 
-function render(state) {
-  renderFlow(state);
-  renderEvents(state);
-  renderPlan(state);
-  renderPricing(state);
-  renderHistory(state);
+function render(s) {
+  S = s;
+  renderSettings(s.settings);
+  renderPlanMeta(s);
+  renderFlow(s);
+  renderEvents(s);
+  renderPlan(s);
+  renderPricing(s);
+  renderHistory(s);
+  const box = document.getElementById("scriptBox");
+  if (!box.value && s.script) box.value = s.script;
 }
 
-async function refresh() {
-  try {
-    render(await api("/api/state"));
-  } catch (err) {
-    toast(err.message);
-  }
-}
+async function refresh() { try { render(await api("/api/state")); } catch (e) { toast(e.message); } }
+async function fire(ev) { try { render(await api("/api/event", { event: ev })); } catch (e) { toast(e.message); } }
+async function setModel(model) { try { render(await api("/api/model", { model })); } catch (e) { toast(e.message); } }
+async function createQuote() { try { render(await api("/api/quote", {})); } catch (e) { toast(e.message); } }
+async function holdBudget(amount) { try { render(await api("/api/hold", { amount })); } catch (e) { toast(e.message); } }
+async function settleBudget(amount) { try { render(await api("/api/settle", { amount })); } catch (e) { toast(e.message); } }
+async function resetDemo() { try { render(await api("/api/reset", {})); } catch (e) { toast(e.message); } }
 
-async function fire(event) {
-  try {
-    render(await api("/api/event", { event }));
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-async function setModel(model) {
-  try {
-    render(await api("/api/model", { model }));
-  } catch (err) { toast(err.message); }
-}
-
-async function createQuote() {
-  try { render(await api("/api/quote", {})); } catch (err) { toast(err.message); }
-}
-
-async function holdBudget(amount) {
-  try { render(await api("/api/hold", { amount })); } catch (err) { toast(err.message); }
-}
-
-async function settleBudget(amount) {
-  try { render(await api("/api/settle", { amount })); } catch (err) { toast(err.message); }
-}
-
-async function resetDemo() {
-  try { render(await api("/api/reset", {})); } catch (err) { toast(err.message); }
+function toastOk(msg) {
+  const el = document.getElementById("toast");
+  el.style.borderLeftColor = "var(--ok)";
+  el.style.borderColor = "#cfe3d6";
+  el.style.color = "var(--ok)";
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => {
+    el.classList.remove("show");
+    el.style.borderLeftColor = "var(--bad)";
+    el.style.borderColor = "#f5cdcd";
+    el.style.color = "var(--bad)";
+  }, 3800);
 }
 
 async function runImpact() {
@@ -393,16 +455,11 @@ async function runImpact() {
         <div class="kpi"><div class="k">需重生成时长</div><div class="v">${r.total_duration} <small>秒</small></div></div>
         <div class="kpi"><div class="k">预计成本</div><div class="v">¥${fmt(r.expected_cost)}</div></div>
       </div>
-      <table>
-        <thead><tr><th>受影响镜头</th><th>整片重跑</th><th>只重做受影响镜头</th><th>节省</th></tr></thead>
-        <tbody><tr>
-          <td class="mono">${r.shot_ids.join(", ") || "无"}</td>
-          <td class="num">¥${fmt(r.full_cost)}</td>
-          <td class="num">¥${fmt(r.expected_cost)}</td>
-          <td class="num" style="color:var(--ok);font-weight:600">¥${fmt(r.saved)}</td>
-        </tr></tbody>
-      </table>`;
-  } catch (err) { toast(err.message); }
+      <table><thead><tr><th>受影响镜头</th><th>整片重跑</th><th>只重做受影响镜头</th><th>节省</th></tr></thead>
+      <tbody><tr><td class="mono">${r.shot_ids.join(", ") || "无"}</td>
+        <td class="num">¥${fmt(r.full_cost)}</td><td class="num">¥${fmt(r.expected_cost)}</td>
+        <td class="num" style="color:var(--ok);font-weight:600">¥${fmt(r.saved)}</td></tr></tbody></table>`;
+  } catch (e) { toast(e.message); }
 }
 
 refresh();

@@ -29,6 +29,7 @@ from app.domain import (  # noqa: E402
     ShotSize,
 )
 from app.impact import build_impact  # noqa: E402
+from app.planning import DEFAULT_SCRIPT, plan_from_script  # noqa: E402
 from app.pricing import (  # noqa: E402
     BudgetExceeded,
     BudgetHold,
@@ -39,8 +40,13 @@ from app.pricing import (  # noqa: E402
     estimate_plan,
     make_quote,
 )
+from app.settings import ProviderConfig, SettingsStore  # noqa: E402
 from app.state import InvalidTransition, Stage, Task  # noqa: E402
 from app.validate import validate_plan  # noqa: E402
+
+SECRETS_PATH = ROOT / ".secrets.json"
+settings_store = SettingsStore(SECRETS_PATH)
+settings_store.load_once()  # 启动时读一次，之后全部走内存
 
 STAGE_LABELS = {
     Stage.DRAFT: "草稿",
@@ -179,6 +185,11 @@ class Session:
         self.budget = BudgetHold(cap_cny=200.0)
         self.quote = None
         self.model_key = "standard"
+        # ---- 记忆 / 缓存 ----
+        self.script = DEFAULT_SCRIPT
+        self.plan_version = 0
+        self._estimate_cache: dict[tuple, object] = {}
+        self.plan_meta: dict | None = None
 
 
 session = Session()
@@ -211,8 +222,15 @@ def locked_versions() -> dict[str, int]:
 
 
 def current_estimate():
-    profile = MODEL_PROFILES[session.model_key]
-    return estimate_plan(session.plan, profile)
+    """带缓存的报价：同一份计划同一档位只算一次（O(1) 命中）。"""
+    key = (session.model_key, session.plan_version)
+    cached = session._estimate_cache.get(key)
+    if cached is None:
+        cached = estimate_plan(session.plan, MODEL_PROFILES[session.model_key])
+        if len(session._estimate_cache) > 32:
+            session._estimate_cache.clear()
+        session._estimate_cache[key] = cached
+    return cached
 
 
 def serialise_state() -> dict:
@@ -325,6 +343,14 @@ def serialise_state() -> dict:
             "available": session.budget.available_cny,
         },
         "issues": [str(i) for i in issues],
+        "script": session.script,
+        "plan_meta": session.plan_meta,
+        "settings": {
+            "llm_ready": settings_store.config.llm_ready,
+            "video_ready": settings_store.config.video_ready,
+            "masked": settings_store.config.masked(),
+            "persisted": SECRETS_PATH.exists(),
+        },
     }
 
 
@@ -359,6 +385,81 @@ def set_model(payload: ModelIn) -> dict:
         raise HTTPException(status_code=400, detail="未知模型档位")
     session.model_key = payload.model
     session.quote = None
+    return serialise_state()
+
+
+# ---------------- 配置（密钥） ----------------
+class SettingsIn(BaseModel):
+    llm_base_url: str | None = None
+    llm_api_key: str | None = None
+    llm_model: str | None = None
+    video_base_url: str | None = None
+    video_api_key: str | None = None
+    video_model: str | None = None
+    persist: bool = True
+
+
+class ScriptIn(BaseModel):
+    script: str = ""
+    use_llm: bool = True
+
+
+def settings_payload() -> dict:
+    config = settings_store.config
+    return {
+        "llm_ready": config.llm_ready,
+        "video_ready": config.video_ready,
+        "masked": config.masked(),
+        "persisted": SECRETS_PATH.exists(),
+    }
+
+
+@app.get("/api/settings")
+def get_settings() -> dict:
+    return settings_payload()
+
+
+@app.post("/api/settings")
+def update_settings(payload: SettingsIn) -> dict:
+    data = payload.model_dump()
+    persist = bool(data.pop("persist", True))
+    payload_fields = {k: v for k, v in data.items() if v is not None}
+    try:
+        settings_store.update(payload_fields)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if persist:
+        settings_store.save()
+    return settings_payload()
+
+
+@app.post("/api/settings/clear")
+def clear_settings() -> dict:
+    settings_store.clear()
+    return settings_payload()
+
+
+# ---------------- 剧本 → 计划 ----------------
+@app.post("/api/plan")
+def plan_from_script_endpoint(payload: ScriptIn) -> dict:
+    config = settings_store.config if payload.use_llm else ProviderConfig()
+    result = plan_from_script(
+        payload.script,
+        config,
+        locked_versions=locked_versions(),
+        budget_cny=session.plan.budget_cap_cny,
+    )
+    session.plan = result.plan
+    session.script = payload.script.strip() or DEFAULT_SCRIPT
+    session.plan_version += 1
+    session.quote = None
+    session.plan_meta = {
+        "source": result.source,
+        "elapsed_ms": result.elapsed_ms,
+        "note": result.note,
+        "shot_count": result.plan.shot_count,
+        "total_duration": result.plan.total_duration,
+    }
     return serialise_state()
 
 

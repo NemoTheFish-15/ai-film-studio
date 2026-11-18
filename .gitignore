@@ -13,10 +13,13 @@ venv/
 # 环境与密钥
 .env
 .env.*
+.secrets.json
+.secrets.tmp
 
 # 本地数据与产物
 data/
 out/
+tests/.tmp/
 *.db
 *.sqlite
 *.mp4
