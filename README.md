@@ -1,6 +1,6 @@
-# AI 视频制片 Agent
+﻿# AI 视频制片 Agent
 
-[![CI](https://github.com/USER/ai-film-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/USER/ai-film-agent/actions/workflows/ci.yml)
+[![CI](https://github.com/NemoTheFish-15/ai-film-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/NemoTheFish-15/ai-film-agent/actions/workflows/ci.yml)
 
 > 从剧本到成片的**受控生成**：先定形象、再定分镜，两次人工定板后才进入花钱的生成阶段；
 > 每个镜头绑定角色版本，改稿只重做受影响的镜头。
