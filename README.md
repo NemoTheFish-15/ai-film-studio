@@ -59,8 +59,18 @@ python scripts/demo.py                    # 端到端演示
 
 ### 可视化演示（推荐面试时用）
 
+**Windows 一键启动**（首次会自动建 `.venv` 并装依赖）：
+
+```powershell
+.\start.ps1
+```
+
+或者手动：
+
 ```bash
-pip install -r requirements.txt     # fastapi + uvicorn
+python -m venv .venv
+.venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
 python scripts/run_web.py
 # 打开 http://127.0.0.1:8077
 ```
