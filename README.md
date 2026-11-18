@@ -57,6 +57,23 @@ python scripts/demo.py                    # 端到端演示
 
 要求 Python 3.10+（使用了 `X | None` 类型语法）。
 
+### 可视化演示（推荐面试时用）
+
+```bash
+pip install -r requirements.txt     # fastapi + uvicorn
+python scripts/run_web.py
+# 打开 http://127.0.0.1:8077
+```
+
+页面分四块，所有数字都由领域代码实时算出：
+
+1. **状态机流程** —— 点事件推进阶段；两次定板会停在等待态；「开始生成」按钮只有在分镜定板后才出现
+2. **计划与校验** —— 8 个镜头明细 + 6 项不变量校验结果
+3. **报价与预算** —— 切模型档位看报价变化、生成报价快照、冻结额度、结算释放
+4. **改稿影响面** —— 角色升版后算出受影响镜头、需重生成时长与成本，并对比"整片重跑"
+
+> 不想装依赖也能演示：`python scripts/demo.py` 是终端等价版本。
+
 ### 演示输出（节选）
 
 ```
@@ -86,7 +103,12 @@ ai-film-agent/
 │  ├─ pricing.py     # 计费规则 / 期望尝试次数 / 区间报价 / 额度冻结结算
 │  ├─ validate.py    # 计划校验（6 项不变量）
 │  └─ impact.py      # 改稿影响面
-├─ scripts/demo.py   # 端到端演示
+├─ web/
+│  ├─ app.py         # 演示用 HTTP 层（FastAPI，仅展示，无生成调用）
+│  └─ static/index.html
+├─ scripts/
+│  ├─ demo.py        # 终端端到端演示
+│  └─ run_web.py     # 启动可视化演示
 └─ tests/            # 53 个单元测试（纯逻辑，无 IO）
 ```
 

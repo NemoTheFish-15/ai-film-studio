@@ -1,0 +1,418 @@
+"""演示用 Web 服务：把领域内核包一层 HTTP 接口，给面试演示用。
+
+只做展示，不含任何生成调用。所有数字都来自 app/ 下的真实实现：
+状态机、校验、报价、额度冻结、影响面。
+"""
+from __future__ import annotations
+
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app.domain import (  # noqa: E402
+    CameraMove,
+    CharacterRef,
+    CharacterSpec,
+    CharacterVersion,
+    ProductionPlan,
+    Scene,
+    Shot,
+    ShotSize,
+)
+from app.impact import build_impact  # noqa: E402
+from app.pricing import (  # noqa: E402
+    BudgetExceeded,
+    BudgetHold,
+    Measured,
+    ModelProfile,
+    PricingError,
+    PricingRule,
+    estimate_plan,
+    make_quote,
+)
+from app.state import InvalidTransition, Stage, Task  # noqa: E402
+from app.validate import validate_plan  # noqa: E402
+
+STAGE_LABELS = {
+    Stage.DRAFT: "草稿",
+    Stage.PLANNING: "剧本解析",
+    Stage.CASTING: "形象候选生成",
+    Stage.AWAITING_CASTING_LOCK: "等待形象定板",
+    Stage.CASTING_LOCKED: "形象已定板",
+    Stage.STORYBOARDING: "分镜生成",
+    Stage.AWAITING_BOARD_LOCK: "等待分镜定板",
+    Stage.BOARD_LOCKED: "分镜已定板",
+    Stage.GENERATING: "按镜生成",
+    Stage.QA: "一致性质检",
+    Stage.REPAIRING: "单镜返工",
+    Stage.COMPOSITING: "合成",
+    Stage.AWAITING_FINAL: "等待成片确认",
+    Stage.DELIVERED: "已交付",
+    Stage.REVISING: "改稿中",
+    Stage.FAILED: "失败",
+    Stage.CANCELLED: "已取消",
+}
+
+EVENT_LABELS = {
+    "submit": "提交剧本",
+    "plan_ready": "解析完成",
+    "casting_ready": "形象候选就绪",
+    "lock_casting": "形象定板 ✓",
+    "storyboard_start": "开始出分镜",
+    "board_ready": "分镜就绪",
+    "lock_board": "分镜定板 ✓",
+    "start_generate": "开始生成（花钱）",
+    "qa": "送质检",
+    "qa_pass": "质检通过",
+    "qa_fail": "质检不过",
+    "compose_done": "合成完成",
+    "approve": "确认成片",
+    "reject": "退回重做",
+    "fail": "标记失败",
+    "retry": "重试",
+    "abandon": "放弃该镜",
+    "revise_done": "改稿完成",
+    "cancel": "取消",
+}
+
+FLOW = [
+    ("剧本", [Stage.DRAFT, Stage.PLANNING]),
+    ("形象定板", [Stage.CASTING, Stage.AWAITING_CASTING_LOCK, Stage.CASTING_LOCKED]),
+    ("分镜定板", [Stage.STORYBOARDING, Stage.AWAITING_BOARD_LOCK, Stage.BOARD_LOCKED]),
+    ("生成与质检", [Stage.GENERATING, Stage.QA, Stage.REPAIRING]),
+    ("合成交付", [Stage.COMPOSITING, Stage.AWAITING_FINAL, Stage.DELIVERED]),
+]
+
+MODEL_PROFILES: dict[str, ModelProfile] = {
+    "draft": ModelProfile(
+        model_id="draft-720p",
+        provider="example-a",
+        region="cn",
+        durations=(4.0, 5.0, 6.0),
+        resolutions=("720p",),
+        supports_first_frame=True,
+        supports_last_frame=False,
+        max_multi_ref=1,
+        supports_audio=False,
+        pricing=PricingRule(kind="per_second", unit_price_cny=0.30),
+        measured=Measured(first_pass_rate=0.58, samples=30),
+    ),
+    "standard": ModelProfile(
+        model_id="standard-1080p",
+        provider="example-b",
+        region="cn",
+        durations=(4.0, 5.0, 6.0),
+        resolutions=("720p", "1080p"),
+        supports_first_frame=True,
+        supports_last_frame=True,
+        max_multi_ref=2,
+        supports_audio=False,
+        pricing=PricingRule(kind="per_second", unit_price_cny=0.60),
+        measured=Measured(first_pass_rate=0.72, samples=20),
+    ),
+    "premium": ModelProfile(
+        model_id="premium-4k",
+        provider="example-c",
+        region="global",
+        durations=(5.0, 6.0),
+        resolutions=("1080p", "4k"),
+        supports_first_frame=True,
+        supports_last_frame=True,
+        max_multi_ref=3,
+        supports_audio=True,
+        pricing=PricingRule(kind="per_second", unit_price_cny=1.20),
+        measured=Measured(first_pass_rate=0.81, samples=8),
+    ),
+}
+
+
+def build_plan() -> ProductionPlan:
+    """8 个镜头 × 5s = 40s：前 5 个出现主角，后 3 个空镜。"""
+    shots = tuple(
+        Shot(
+            shot_id=f"S{index:02d}",
+            scene_id="sc1",
+            duration=5.0,
+            shot_size=[ShotSize.CLOSE, ShotSize.MEDIUM, ShotSize.WIDE][index % 3],
+            camera_move=[CameraMove.PUSH_IN, CameraMove.ORBIT, CameraMove.LIGHT_SWEEP][
+                index % 3
+            ],
+            action=f"镜头 {index}：主角在窗前回头，光线扫过侧脸",
+            characters=(CharacterRef("c1", 1),) if index <= 5 else (),
+        )
+        for index in range(1, 9)
+    )
+    return ProductionPlan(
+        scenes=(Scene(scene_id="sc1", shots=shots),), budget_cap_cny=200.0
+    )
+
+
+class Session:
+    """单用户演示会话（内存态）。"""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.task = Task(task_id="demo-001", budget_cap_cny=200.0)
+        self.plan = build_plan()
+        self.characters = {
+            "c1": CharacterVersion(
+                character_id="c1",
+                name="主角·林",
+                version=1,
+                spec=CharacterSpec(
+                    face="鹅蛋脸", hair="短发", wardrobe="米色风衣", style="写实电影感"
+                ),
+                locked_at="2026-11-18T10:00:00+08:00",
+            )
+        }
+        self.budget = BudgetHold(cap_cny=200.0)
+        self.quote = None
+        self.model_key = "standard"
+
+
+session = Session()
+app = FastAPI(title="AI 视频制片 Agent · 演示", version="0.1.0")
+
+static_dir = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+
+class EventIn(BaseModel):
+    event: str
+
+
+class ModelIn(BaseModel):
+    model: str
+
+
+class AmountIn(BaseModel):
+    amount: float
+
+
+class ImpactIn(BaseModel):
+    character_id: str = "c1"
+    from_version: int = 1
+    to_version: int = 2
+
+
+def locked_versions() -> dict[str, int]:
+    return {cid: cv.version for cid, cv in session.characters.items()}
+
+
+def current_estimate():
+    profile = MODEL_PROFILES[session.model_key]
+    return estimate_plan(session.plan, profile)
+
+
+def serialise_state() -> dict:
+    task = session.task
+    estimate = None
+    try:
+        estimate = current_estimate()
+    except PricingError:
+        pass
+
+    issues = validate_plan(
+        session.plan,
+        locked_versions=locked_versions(),
+        expected_cost_cny=estimate.expected_cny if estimate else None,
+    )
+
+    flow = []
+    for label, stages in FLOW:
+        if task.stage in stages:
+            status = "current"
+        else:
+            done_markers = [s for _, group in FLOW for s in group]
+            current_index = done_markers.index(task.stage) if task.stage in done_markers else 0
+            stage_index = done_markers.index(stages[0])
+            status = "done" if stage_index < current_index else "todo"
+        flow.append({"label": label, "status": status})
+
+    return {
+        "stage": task.stage.value,
+        "stage_label": STAGE_LABELS.get(task.stage, task.stage.value),
+        "waiting_human": task.is_waiting_human,
+        "terminal": task.is_terminal,
+        "flow": flow,
+        "events": [
+            {"event": e, "label": EVENT_LABELS.get(e, e)} for e in task.allowed_events()
+        ],
+        "history": task.history,
+        "plan": {
+            "shot_count": session.plan.shot_count,
+            "total_duration": session.plan.total_duration,
+            "budget_cap": session.plan.budget_cap_cny,
+            "shots": [
+                {
+                    "shot_id": s.shot_id,
+                    "duration": s.duration,
+                    "shot_size": s.shot_size.value,
+                    "camera_move": s.camera_move.value,
+                    "action": s.action,
+                    "characters": [
+                        f"{c.character_id} v{c.version}" for c in s.characters
+                    ],
+                }
+                for s in session.plan.shots
+            ],
+        },
+        "characters": [
+            {
+                "character_id": cv.character_id,
+                "name": cv.name,
+                "version": cv.version,
+                "spec": cv.spec.__dict__,
+            }
+            for cv in session.characters.values()
+        ],
+        "models": [
+            {
+                "key": key,
+                "model_id": p.model_id,
+                "provider": p.provider,
+                "region": p.region,
+                "unit_price": p.pricing.unit_price_cny,
+                "pass_rate": p.measured.rate(),
+                "samples": p.measured.samples,
+            }
+            for key, p in MODEL_PROFILES.items()
+        ],
+        "model_key": session.model_key,
+        "estimate": None
+        if estimate is None
+        else {
+            "min": estimate.min_cny,
+            "expected": estimate.expected_cny,
+            "max": estimate.max_cny,
+            "pass_rate": estimate.pass_rate,
+            "shots": [
+                {
+                    "shot_id": s.shot_id,
+                    "base": s.base_cny,
+                    "expected": s.expected_cny,
+                    "max": s.max_cny,
+                }
+                for s in estimate.shots
+            ],
+        },
+        "quote": None
+        if session.quote is None
+        else {
+            "quote_id": session.quote.quote_id,
+            "model_id": session.quote.model_id,
+            "pricing_version": session.quote.pricing_version,
+            "min": session.quote.min_cny,
+            "expected": session.quote.expected_cny,
+            "max": session.quote.max_cny,
+            "valid_until": session.quote.valid_until,
+        },
+        "budget": {
+            "cap": session.budget.cap_cny,
+            "reserved": session.budget.reserved_cny,
+            "spent": session.budget.spent_cny,
+            "available": session.budget.available_cny,
+        },
+        "issues": [str(i) for i in issues],
+    }
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(str(static_dir / "index.html"))
+
+
+@app.get("/api/state")
+def get_state() -> dict:
+    return serialise_state()
+
+
+@app.post("/api/event")
+def fire_event(payload: EventIn) -> dict:
+    try:
+        session.task.fire(payload.event)
+    except InvalidTransition as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return serialise_state()
+
+
+@app.post("/api/reset")
+def reset() -> dict:
+    session.reset()
+    return serialise_state()
+
+
+@app.post("/api/model")
+def set_model(payload: ModelIn) -> dict:
+    if payload.model not in MODEL_PROFILES:
+        raise HTTPException(status_code=400, detail="未知模型档位")
+    session.model_key = payload.model
+    session.quote = None
+    return serialise_state()
+
+
+@app.post("/api/quote")
+def create_quote() -> dict:
+    estimate = current_estimate()
+    session.quote = make_quote(
+        estimate,
+        model_id=MODEL_PROFILES[session.model_key].model_id,
+        pricing_version="2026-11-01",
+        now=datetime.now(),
+    )
+    return serialise_state()
+
+
+@app.post("/api/hold")
+def hold_budget(payload: AmountIn) -> dict:
+    try:
+        session.budget.hold(payload.amount)
+    except (BudgetExceeded, PricingError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return serialise_state()
+
+
+@app.post("/api/settle")
+def settle_budget(payload: AmountIn) -> dict:
+    try:
+        session.budget.settle(payload.amount)
+    except (BudgetExceeded, PricingError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return serialise_state()
+
+
+@app.post("/api/impact")
+def impact(payload: ImpactIn) -> dict:
+    profile = MODEL_PROFILES[session.model_key]
+    try:
+        report = build_impact(
+            session.plan,
+            character_id=payload.character_id,
+            from_version=payload.from_version,
+            to_version=payload.to_version,
+            profile=profile,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "character_id": report.character_id,
+        "from_version": report.from_version,
+        "to_version": report.to_version,
+        "shot_ids": list(report.shot_ids),
+        "shot_count": report.shot_count,
+        "total_duration": report.total_duration,
+        "expected_cost": report.expected_cost_cny,
+        "full_cost": report.full_rerun_cost_cny,
+        "saved": report.saved_cny,
+    }

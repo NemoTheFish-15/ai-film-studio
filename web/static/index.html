@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI 视频制片 Agent · 演示</title>
+<style>
+  :root {
+    --navy: #1f3864;
+    --navy-soft: #e9eff6;
+    --ink: #1a1a1a;
+    --grey: #6b7280;
+    --line: #e3e8ef;
+    --bg: #f5f7fa;
+    --ok: #15803d;
+    --ok-bg: #ecfdf3;
+    --warn: #b45309;
+    --warn-bg: #fffbeb;
+    --bad: #b91c1c;
+    --bad-bg: #fef2f2;
+    --accent: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    background: #fff; border-bottom: 1px solid var(--line);
+    padding: 18px 32px; display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 10;
+  }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
+  header .sub { color: var(--grey); font-size: 12.5px; margin-top: 2px; }
+  .btn {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    padding: 7px 14px; border-radius: 7px; cursor: pointer; font-size: 13px;
+    transition: .15s; font-family: inherit;
+  }
+  .btn:hover { border-color: #c7d2e0; background: #fafbfd; }
+  .btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .btn.primary:hover { background: #24457a; }
+  .btn.danger { background: #fff; border-color: #f0c2c2; color: var(--bad); }
+  .btn.danger:hover { background: var(--bad-bg); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  main { padding: 22px 32px 60px; max-width: 1280px; margin: 0 auto; }
+  .card {
+    background: #fff; border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; margin-bottom: 18px;
+  }
+  .card h2 {
+    font-size: 14px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px;
+  }
+  .card h2::before {
+    content: ""; width: 4px; height: 14px; background: var(--navy); border-radius: 2px;
+  }
+  .card .hint { color: var(--grey); font-size: 12.5px; margin: 0 0 14px 12px; }
+
+  /* 流程 */
+  .flow { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .node {
+    flex: 1 1 150px; border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; background: #fbfcfe; position: relative;
+  }
+  .node .idx { font-size: 11px; color: var(--grey); letter-spacing: .5px; }
+  .node .name { font-weight: 600; margin-top: 3px; font-size: 13.5px; }
+  .node.done { border-color: #cfe3d6; background: var(--ok-bg); }
+  .node.done .name { color: var(--ok); }
+  .node.current { border-color: var(--navy); background: var(--navy-soft); box-shadow: 0 0 0 3px rgba(31,56,100,.07); }
+  .node.current .name { color: var(--navy); }
+  .stage-line { margin-top: 12px; font-size: 13px; color: var(--grey); }
+  .stage-line b { color: var(--ink); }
+  .badge {
+    display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--line); background: #fff; color: var(--grey);
+  }
+  .badge.wait { background: var(--warn-bg); border-color: #f3d9a4; color: var(--warn); }
+  .badge.ok { background: var(--ok-bg); border-color: #cfe3d6; color: var(--ok); }
+
+  /* 事件按钮 */
+  .events { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .events .label { color: var(--grey); font-size: 12.5px; align-self: center; margin-right: 4px; }
+
+  /* 表格 */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef1f5; }
+  th { color: var(--grey); font-weight: 500; font-size: 12px; background: #fafbfd; }
+  tr:last-child td { border-bottom: none; }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 980px) { .grid2 { grid-template-columns: 1fr; } }
+
+  /* 指标 */
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 4px 0 14px; }
+  .kpi { background: #fbfcfe; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .kpi .k { font-size: 11.5px; color: var(--grey); }
+  .kpi .v { font-size: 17px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi .v small { font-size: 11px; font-weight: 400; color: var(--grey); }
+
+  /* 预算条 */
+  .bar { height: 10px; border-radius: 999px; background: #eef1f5; overflow: hidden; display: flex; margin: 8px 0 6px; }
+  .bar i { display: block; height: 100%; }
+  .bar .spent { background: var(--navy); }
+  .bar .reserved { background: #93a9c9; }
+  .legend { font-size: 12px; color: var(--grey); display: flex; gap: 14px; }
+  .legend span::before { content: "■"; margin-right: 5px; }
+
+  /* 状态提示 */
+  .issues { margin: 10px 0 0; padding: 0; list-style: none; }
+  .issues li {
+    background: var(--bad-bg); border: 1px solid #f5cdcd; color: var(--bad);
+    padding: 7px 11px; border-radius: 7px; margin-bottom: 6px; font-size: 12.5px;
+  }
+  .ok-line { color: var(--ok); font-size: 13px; }
+  .toast {
+    position: fixed; right: 24px; bottom: 24px; max-width: 420px;
+    background: #fff; border: 1px solid #f5cdcd; border-left: 4px solid var(--bad);
+    color: var(--bad); padding: 12px 16px; border-radius: 9px;
+    box-shadow: 0 8px 24px rgba(20,30,50,.12); font-size: 13px; display: none;
+  }
+  .toast.show { display: block; }
+  .muted { color: var(--grey); font-size: 12.5px; }
+  .pill { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--navy-soft); color: var(--navy); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>AI 视频制片 Agent</h1>
+    <div class="sub">剧本 → 形象定板 → 分镜定板 → 生成 → 合成；改稿只重做受影响的镜头</div>
+  </div>
+  <div>
+    <button class="btn" onclick="resetDemo()">重置演示</button>
+  </div>
+</header>
+
+<main>
+  <!-- 流程 / 状态机 -->
+  <section class="card">
+    <h2>任务流程与状态机</h2>
+    <p class="hint">两次定板是持久化挂起态；生成只能发生在「分镜定板」之后——由状态转移表结构保证，不是靠 if 判断。</p>
+    <div class="flow" id="flow"></div>
+    <div class="stage-line" id="stageLine"></div>
+    <div class="events" id="events"></div>
+  </section>
+
+  <div class="grid2">
+    <!-- 计划与校验 -->
+    <section class="card">
+      <h2>制作计划与校验</h2>
+      <p class="hint">模型产出的计划必须先过 6 项不变量：时长、镜头数、运镜白名单、角色版本绑定、预算上限。</p>
+      <div class="kpis" id="planKpis"></div>
+      <div style="max-height:320px;overflow:auto">
+        <table id="planTable">
+          <thead><tr><th>镜头</th><th>时长</th><th>景别</th><th>运镜</th><th>角色</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div style="margin-top:12px" id="validateBox"></div>
+    </section>
+
+    <!-- 报价与预算 -->
+    <section class="card">
+      <h2>报价与预算</h2>
+      <p class="hint">期望成本 = 单价 ÷ 一次通过率；给区间不给单值，执行前冻结额度、完成后结算。</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px" id="models"></div>
+      <div class="kpis" id="quoteKpis"></div>
+      <div id="quoteBox"></div>
+      <div id="budgetBox" style="margin-top:14px"></div>
+    </section>
+  </div>
+
+  <!-- 影响面 -->
+  <section class="card">
+    <h2>改稿影响面</h2>
+    <p class="hint">镜头绑定 (character_id, version)。角色升版后，只需重做引用了旧版本的镜头，不必整片重跑。</p>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span class="muted">把「主角·林」从 v1 升级到 v2（换发型）</span>
+      <button class="btn primary" onclick="runImpact()">计算影响面</button>
+    </div>
+    <div id="impactBox" style="margin-top:14px"></div>
+  </section>
+
+  <!-- 事件流 -->
+  <section class="card">
+    <h2>状态转移记录</h2>
+    <p class="hint">每次转移都写入 history，可落库、可回放。</p>
+    <div style="max-height:240px;overflow:auto">
+      <table id="histTable">
+        <thead><tr><th>#</th><th>到达阶段</th><th>触发事件</th><th>时间</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const fmt = (n) => (typeof n === "number" ? n.toFixed(2) : n);
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || ("请求失败 " + res.status));
+  return data;
+}
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 4200);
+}
+
+function renderFlow(state) {
+  const box = document.getElementById("flow");
+  box.innerHTML = state.flow
+    .map((f, i) => `
+      <div class="node ${f.status}">
+        <div class="idx">STEP ${i + 1}</div>
+        <div class="name">${f.label}</div>
+      </div>`)
+    .join("");
+
+  const badge = state.waiting_human
+    ? '<span class="badge wait">等待人工审批</span>'
+    : state.terminal
+      ? '<span class="badge ok">已结束</span>'
+      : '<span class="badge">自动推进中</span>';
+  document.getElementById("stageLine").innerHTML =
+    `当前阶段：<b>${state.stage_label}</b> ${badge} <span class="mono muted">(${state.stage})</span>`;
+}
+
+function renderEvents(state) {
+  const box = document.getElementById("events");
+  if (!state.events.length) {
+    box.innerHTML = '<span class="label">无可用事件（终态）</span>';
+    return;
+  }
+  box.innerHTML = '<span class="label">可触发事件：</span>' + state.events
+    .map((e) => {
+      const expensive = e.event === "start_generate";
+      const cls = expensive ? "btn danger" : "btn";
+      return `<button class="${cls}" onclick="fire('${e.event}')">${e.label}</button>`;
+    })
+    .join("");
+}
+
+function renderPlan(state) {
+  const p = state.plan;
+  document.getElementById("planKpis").innerHTML = `
+    <div class="kpi"><div class="k">镜头数</div><div class="v">${p.shot_count} <small>个</small></div></div>
+    <div class="kpi"><div class="k">总时长</div><div class="v">${p.total_duration} <small>秒</small></div></div>
+    <div class="kpi"><div class="k">预算上限</div><div class="v">¥${fmt(p.budget_cap)}</div></div>`;
+
+  document.querySelector("#planTable tbody").innerHTML = p.shots
+    .map((s) => `
+      <tr>
+        <td class="mono">${s.shot_id}</td>
+        <td class="num">${s.duration}s</td>
+        <td>${s.shot_size}</td>
+        <td>${s.camera_move}</td>
+        <td>${s.characters.length ? s.characters.join(", ") : '<span class="muted">空镜</span>'}</td>
+      </tr>`)
+    .join("");
+
+  const box = document.getElementById("validateBox");
+  if (!state.issues.length) {
+    box.innerHTML = '<div class="ok-line">✓ 6 项不变量校验通过（时长区间 / 总时长 / 镜头数 / 运镜白名单 / 角色版本绑定 / 预算上限）</div>';
+  } else {
+    box.innerHTML = '<ul class="issues">' + state.issues.map((i) => `<li>${i}</li>`).join("") + "</ul>";
+  }
+}
+
+function renderPricing(state) {
+  document.getElementById("models").innerHTML = state.models
+    .map((m) => `
+      <button class="btn ${m.key === state.model_key ? "primary" : ""}" onclick="setModel('${m.key}')">
+        ${m.model_id}　¥${m.unit_price}/秒
+      </button>`)
+    .join("");
+
+  const e = state.estimate;
+  if (!e) {
+    document.getElementById("quoteKpis").innerHTML = "";
+    document.getElementById("quoteBox").innerHTML = '<div class="muted">当前档位无法为计划报价</div>';
+  } else {
+    document.getElementById("quoteKpis").innerHTML = `
+      <div class="kpi"><div class="k">有效一次通过率</div><div class="v">${(e.pass_rate * 100).toFixed(0)}<small>%</small></div></div>
+      <div class="kpi"><div class="k">期望成本</div><div class="v">¥${fmt(e.expected)}</div></div>
+      <div class="kpi"><div class="k">报价区间</div><div class="v" style="font-size:14px">¥${fmt(e.min)}–${fmt(e.max)}</div></div>`;
+
+    const q = state.quote;
+    document.getElementById("quoteBox").innerHTML = q
+      ? `<div class="muted">报价快照 <span class="mono">${q.quote_id}</span> · ${q.model_id} · 有效期至 ${q.valid_until.replace("T", " ")}</div>
+         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+           <button class="btn primary" onclick="holdBudget(${e.max})">冻结 ¥${fmt(e.max)}</button>
+         </div>`
+      : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+           <button class="btn primary" onclick="createQuote()">生成报价快照</button>
+         </div>`;
+  }
+
+  const b = state.budget;
+  const pct = (n) => Math.min(100, (n / b.cap) * 100);
+  document.getElementById("budgetBox").innerHTML = `
+    <div class="muted">额度：上限 ¥${fmt(b.cap)} · 冻结 ¥${fmt(b.reserved)} · 已花 ¥${fmt(b.spent)} · 可用 ¥${fmt(b.available)}</div>
+    <div class="bar">
+      <i class="spent" style="width:${pct(b.spent)}%"></i>
+      <i class="reserved" style="width:${pct(b.reserved)}%"></i>
+    </div>
+    <div class="legend"><span>已结算</span><span>冻结中</span></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" onclick="settleBudget(${e ? e.expected : 0})" ${b.reserved > 0 ? "" : "disabled"}>
+        按实际 ¥${fmt(e ? e.expected : 0)} 结算并释放
+      </button>
+    </div>`;
+}
+
+function renderHistory(state) {
+  document.querySelector("#histTable tbody").innerHTML = state.history
+    .map((h, i) => `
+      <tr>
+        <td class="num">${i}</td>
+        <td>${h.stage}</td>
+        <td class="mono">${h.event}</td>
+        <td class="muted mono">${(h.at || "").replace("T", " ").slice(0, 19)}</td>
+      </tr>`)
+    .join("");
+}
+
+function render(state) {
+  renderFlow(state);
+  renderEvents(state);
+  renderPlan(state);
+  renderPricing(state);
+  renderHistory(state);
+}
+
+async function refresh() {
+  try {
+    render(await api("/api/state"));
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function fire(event) {
+  try {
+    render(await api("/api/event", { event }));
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function setModel(model) {
+  try {
+    render(await api("/api/model", { model }));
+  } catch (err) { toast(err.message); }
+}
+
+async function createQuote() {
+  try { render(await api("/api/quote", {})); } catch (err) { toast(err.message); }
+}
+
+async function holdBudget(amount) {
+  try { render(await api("/api/hold", { amount })); } catch (err) { toast(err.message); }
+}
+
+async function settleBudget(amount) {
+  try { render(await api("/api/settle", { amount })); } catch (err) { toast(err.message); }
+}
+
+async function resetDemo() {
+  try { render(await api("/api/reset", {})); } catch (err) { toast(err.message); }
+}
+
+async function runImpact() {
+  try {
+    const r = await api("/api/impact", { character_id: "c1", from_version: 1, to_version: 2 });
+    document.getElementById("impactBox").innerHTML = `
+      <div class="kpis">
+        <div class="kpi"><div class="k">受影响镜头</div><div class="v">${r.shot_count} <small>个</small></div></div>
+        <div class="kpi"><div class="k">需重生成时长</div><div class="v">${r.total_duration} <small>秒</small></div></div>
+        <div class="kpi"><div class="k">预计成本</div><div class="v">¥${fmt(r.expected_cost)}</div></div>
+      </div>
+      <table>
+        <thead><tr><th>受影响镜头</th><th>整片重跑</th><th>只重做受影响镜头</th><th>节省</th></tr></thead>
+        <tbody><tr>
+          <td class="mono">${r.shot_ids.join(", ") || "无"}</td>
+          <td class="num">¥${fmt(r.full_cost)}</td>
+          <td class="num">¥${fmt(r.expected_cost)}</td>
+          <td class="num" style="color:var(--ok);font-weight:600">¥${fmt(r.saved)}</td>
+        </tr></tbody>
+      </table>`;
+  } catch (err) { toast(err.message); }
+}
+
+refresh();
+</script>
+</body>
+</html>
