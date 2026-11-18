@@ -1,5 +1,7 @@
 # AI 视频制片 Agent
 
+[![CI](https://github.com/USER/ai-film-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/USER/ai-film-agent/actions/workflows/ci.yml)
+
 > 从剧本到成片的**受控生成**：先定形象、再定分镜，两次人工定板后才进入花钱的生成阶段；
 > 每个镜头绑定角色版本，改稿只重做受影响的镜头。
 
@@ -241,6 +243,25 @@ WHERE  sc.character_id = :cid
 2. 一致性校验（SSIM / embedding / OCR）未实现，当前只有设计。
 3. 状态机为单机内存实现，生产需要换成持久化工作流（Temporal 量级）。
 4. 没有多租户与配额，单人项目刻意不做。
+
+---
+
+## 路线图
+
+按"能不能真正拿来用"排序，而不是按功能多少：
+
+| 优先级 | 事项 | 状态 |
+|---|---|---|
+| P0 | SQLite 持久化（project / shot / clip / review / run） | 待做 |
+| P0 | 异步任务 + 进度推送（SSE），生成不阻塞请求 | 待做 |
+| P0 | 接入真实视频 provider（提交 / 轮询 / 下载） | 待做 |
+| P1 | 成本记账（每次调用落库，按项目/镜头出账） | 待做 |
+| P1 | A/B 对比（同一镜头两个模型，结果并排） | 待做 |
+| P1 | 生成内容标识与审核接入 | 待做 |
+| P2 | 用户体系与密钥加密存储（BYOK） | 待做 |
+| P2 | FFmpeg 拼接、配音、多规格导出 | 待做 |
+
+> 定位：**BYOK 的工作流平台**——密钥由使用者自填，平台不代持。
 
 ---
 

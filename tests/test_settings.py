@@ -1,4 +1,4 @@
-"""配置存储测试：掩码、记忆（只读一次）、落盘与清除。"""
+﻿"""配置存储测试：掩码、记忆（只读一次）、落盘与清除。"""
 from __future__ import annotations
 
 import json
@@ -39,19 +39,19 @@ def temp_dir() -> _TempDir:
 
 class TestMasking(unittest.TestCase):
     def test_masked_hides_full_key(self):
-        cfg = ProviderConfig(llm_api_key="sk-abcdef123456", video_api_key="vk-9999")
+        cfg = ProviderConfig(llm_api_key="dummy-llm-key-3456", video_api_key="dummy-video-key-9999")
         masked = cfg.masked()
         self.assertEqual(masked["llm_api_key"], "****3456")
         self.assertEqual(masked["video_api_key"], "****9999")
-        self.assertNotIn("sk-abcdef", json.dumps(masked))
-        self.assertNotIn("vk-9999", json.dumps(masked))
+        self.assertNotIn("dummy-llm", json.dumps(masked))
+        self.assertNotIn("dummy-video-key", json.dumps(masked))
 
     def test_empty_key_stays_empty(self):
         self.assertEqual(ProviderConfig().masked()["llm_api_key"], "")
 
     def test_is_masked_detects_placeholder(self):
         self.assertTrue(is_masked("****3456"))
-        self.assertFalse(is_masked("sk-real-key"))
+        self.assertFalse(is_masked("real-key-1234"))
 
 
 class TestUpdate(unittest.TestCase):
@@ -64,9 +64,9 @@ class TestUpdate(unittest.TestCase):
     def test_masked_value_does_not_overwrite_real_key(self):
         """前端回传 ****abcd 时不能把真 Key 覆盖成掩码。"""
         store = SettingsStore(None)
-        store.update({"llm_api_key": "sk-real"})
-        store.update({"llm_api_key": "****real"})
-        self.assertEqual(store.config.llm_api_key, "sk-real")
+        store.update({"llm_api_key": "real-key-1234"})
+        store.update({"llm_api_key": "****1234"})
+        self.assertEqual(store.config.llm_api_key, "real-key-1234")
 
     def test_unknown_field_rejected(self):
         store = SettingsStore(None)
@@ -86,15 +86,15 @@ class TestMemoryNotDisk(unittest.TestCase):
         """核心诉求：配置只在启动时读一次，之后走内存。"""
         with temp_dir() as tmp:
             path = Path(tmp) / ".secrets.json"
-            path.write_text(json.dumps({"llm_api_key": "sk-cached"}), encoding="utf-8")
+            path.write_text(json.dumps({"llm_api_key": "cached-key-1234"}), encoding="utf-8")
 
             store = SettingsStore(path)
             store.load_once()
-            self.assertEqual(store.config.llm_api_key, "sk-cached")
+            self.assertEqual(store.config.llm_api_key, "cached-key-1234")
 
             # 删掉文件后仍然可用 —— 证明没有再读盘
             path.unlink()
-            self.assertEqual(store.config.llm_api_key, "sk-cached")
+            self.assertEqual(store.config.llm_api_key, "cached-key-1234")
             self.assertTrue(store.loaded)
 
     def test_load_once_is_idempotent(self):
@@ -121,13 +121,13 @@ class TestPersistence(unittest.TestCase):
         with temp_dir() as tmp:
             path = Path(tmp) / "s.json"
             store = SettingsStore(path)
-            store.update({"llm_api_key": "sk-1", "llm_model": "m"})
+            store.update({"llm_api_key": "key-1", "llm_model": "m"})
             store.save()
             self.assertTrue(path.exists())
 
             again = SettingsStore(path)
             again.load_once()
-            self.assertEqual(again.config.llm_api_key, "sk-1")
+            self.assertEqual(again.config.llm_api_key, "key-1")
             self.assertEqual(again.config.llm_model, "m")
 
     def test_empty_values_are_not_written(self):
@@ -143,7 +143,7 @@ class TestPersistence(unittest.TestCase):
         with temp_dir() as tmp:
             path = Path(tmp) / "s.json"
             store = SettingsStore(path)
-            store.update({"llm_api_key": "sk-1"})
+            store.update({"llm_api_key": "key-1"})
             store.save()
             store.clear()
             self.assertFalse(path.exists())
