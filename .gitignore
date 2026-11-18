@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 虚拟环境
+.venv/
+venv/
+
+# 环境与密钥
+.env
+.env.*
+
+# 本地数据与产物
+data/
+out/
+*.db
+*.sqlite
+*.mp4
+*.png
+*.jpg
