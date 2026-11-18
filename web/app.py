@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -41,6 +41,7 @@ from app.pricing import (  # noqa: E402
     make_quote,
 )
 from app.settings import ProviderConfig, SettingsStore  # noqa: E402
+from app.scriptfile import ScriptParseError, extract_text  # noqa: E402
 from app.state import InvalidTransition, Stage, Task  # noqa: E402
 from app.validate import validate_plan  # noqa: E402
 
@@ -640,3 +641,18 @@ def review_clip(payload: ReviewIn) -> dict:
     record["history"] = list(record.get("history", [])) + [entry]
     session.reviews[payload.shot_id] = record
     return serialise_state()
+
+# ---------------- 剧本文件上传（板块①） ----------------
+@app.post("/api/script/upload")
+async def upload_script(file: UploadFile = File(...)) -> dict:
+    """接收 txt/md/docx/pdf，返回纯文本；不落盘，不保存原文件。"""
+    raw = await file.read()
+    try:
+        text = extract_text(file.filename or "", raw)
+    except ScriptParseError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "filename": file.filename,
+        "chars": len(text),
+        "text": text,
+    }

@@ -21,13 +21,22 @@
 
   <section class="card">
     <h2>剧本输入</h2>
-    <p class="hint">支持直接粘贴文本，或上传 .txt / .md 文件。PDF / Word 暂未接入解析。</p>
-    <textarea id="scriptBox" placeholder="把剧本粘贴到这里…"></textarea>
+    <p class="hint">直接粘贴，或把文件拖到下面的区域。支持 .txt / .md / .docx / .pdf，单文件 ≤ 5MB。</p>
+
+    <div class="dropzone" id="drop">
+      <div class="dz-icon">⬆</div>
+      <div><b>拖拽文件到这里</b>，或<span class="dz-link" id="pick">点击选择文件</span></div>
+      <div class="muted" style="margin-top:4px">文本 / Markdown / Word / PDF</div>
+      <input type="file" id="fileInput" accept=".txt,.md,.markdown,.docx,.pdf" hidden />
+    </div>
+
+    <textarea id="scriptBox" placeholder="也可以直接把剧本粘贴到这里…" style="margin-top:12px"></textarea>
     <div class="row">
-      <input type="file" id="fileInput" accept=".txt,.md" style="max-width:280px" />
       <label class="muted" style="display:flex;align-items:center;gap:6px">
         <input type="checkbox" id="useLlm" checked /> 使用 LLM 解析（未配置则走规则兜底）
       </label>
+      <span class="spacer"></span>
+      <span class="muted" id="fileMeta"></span>
     </div>
     <div class="row">
       <button class="btn primary" id="parseBtn">解析并生成分镜</button>
@@ -47,19 +56,55 @@
 
 <script src="/static/app.js"></script>
 <script>
+const DROP = { el: null, input: null, box: null };
+
 async function initPage(state) {
-  const box = document.getElementById("scriptBox");
-  box.value = state.script || "";
+  DROP.el = document.getElementById("drop");
+  DROP.input = document.getElementById("fileInput");
+  DROP.box = document.getElementById("scriptBox");
+  DROP.box.value = state.script || "";
+
+  document.getElementById("pick").onclick = (e) => { e.stopPropagation(); DROP.input.click(); };
+  DROP.el.onclick = () => DROP.input.click();
+  DROP.input.onchange = () => { if (DROP.input.files[0]) handleFile(DROP.input.files[0]); };
+
+  ["dragenter", "dragover"].forEach((ev) =>
+    DROP.el.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); DROP.el.classList.add("over"); }));
+  ["dragleave", "dragend", "drop"].forEach((ev) =>
+    DROP.el.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); DROP.el.classList.remove("over"); }));
+  DROP.el.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
   renderSummary(state);
   document.getElementById("parseBtn").onclick = doParse;
-  document.getElementById("fileInput").onchange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => { box.value = String(reader.result || ""); toast("已读入文件：" + file.name, "ok"); };
-    reader.onerror = () => toast("文件读取失败");
-    reader.readAsText(file, "utf-8");
-  };
+}
+
+function setFileMeta(name, chars) {
+  document.getElementById("fileMeta").textContent = `${name} · ${chars} 字`;
+}
+
+async function handleFile(file) {
+  const name = (file.name || "").toLowerCase();
+  try {
+    if (/\.(txt|md|markdown)$/.test(name)) {
+      const text = await file.text();
+      DROP.box.value = text;
+      setFileMeta(file.name, text.length);
+    } else {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/script/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { toast(data.detail || "解析失败"); return; }
+      DROP.box.value = data.text;
+      setFileMeta(data.filename, data.chars);
+    }
+    toast("已载入：" + file.name, "ok");
+  } catch (e) {
+    toast("读取失败：" + e.message);
+  }
 }
 
 function renderSummary(state) {
@@ -84,10 +129,9 @@ async function doParse() {
   btn.disabled = true; btn.textContent = "解析中…";
   try {
     let state = await api("/api/plan", {
-      script: document.getElementById("scriptBox").value,
+      script: DROP.box.value,
       use_llm: document.getElementById("useLlm").checked,
     });
-    // 解析完成后推进到「等待形象定板」，让下一步可用
     for (const ev of ["submit", "plan_ready", "casting_ready"]) {
       if (state.events.some((e) => e.event === ev)) {
         state = await api("/api/event", { event: ev });
@@ -95,8 +139,7 @@ async function doParse() {
     }
     window.STATE = state;
     renderSummary(state);
-    const nav = await api("/api/nav");
-    renderNav(nav);
+    renderNav(await api("/api/nav"));
     toast("解析完成，共 " + state.plan.shot_count + " 个镜头", "ok");
   } catch (e) { toast(e.message); }
   finally { btn.disabled = false; btn.textContent = "解析并生成分镜"; }
