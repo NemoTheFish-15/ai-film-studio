@@ -92,7 +92,11 @@ python scripts/run_web.py
 |---|---|---|
 | Base URL | `https://api.deepseek.com/v1` | OpenAI 兼容地址 |
 | API Key | `sk-...` | 只在本机保存 |
-| 模型 | `deepseek-chat` | |
+| 模型 | 点「拉取」自动列出 | 也可手填，便于横向对比 |
+
+**模型列表怎么来**：点模型右边的「拉取」，后端会调 `GET {base_url}/models` 取回该账号
+可用模型，填进下拉（可手填覆盖）。视频服务多为厂商私有协议，不支持通用 `/models`，
+因此只给候选提示。错误会分类返回：密钥无效 / 地址不通 / 非兼容接口。
 
 三条设计约束：
 

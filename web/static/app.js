@@ -93,12 +93,54 @@ function mountSettings(state) {
   document.getElementById("setCancel").onclick = closeSettings;
   document.getElementById("setSave").onclick = saveSettings;
   document.getElementById("setClear").onclick = clearSettings;
+  document.getElementById("llmModelProbe").onclick = () =>
+    probeModels("llm", "llmBase", "llmKey", "llmModel");
+  document.getElementById("videoModelProbe").onclick = () =>
+    probeModels("video", "videoBase", "videoKey", "videoModel");
   updateKeyPill(state);
 }
 
 function fieldHTML([key, id, label, ph, type]) {
+  if (key.endsWith("_model")) {
+    return `<div class="field">
+      <label>${label} <span class="muted" id="${id}Hint"></span></label>
+      <div style="display:flex;gap:6px">
+        <input id="${id}" list="${id}List" placeholder="${ph}" autocomplete="off" />
+        <button class="btn sm" type="button" id="${id}Probe">拉取</button>
+      </div>
+      <datalist id="${id}List"></datalist></div>`;
+  }
   return `<div class="field"><label>${label}</label>
     <input id="${id}" type="${type}" placeholder="${ph}" autocomplete="off" /></div>`;
+}
+
+const val = (id) => {
+  const el = document.getElementById(id);
+  return el ? el.value.trim() : "";
+};
+
+async function probeModels(kind, baseId, keyId, modelId) {
+  const hint = document.getElementById(modelId + "Hint");
+  if (hint) hint.textContent = "拉取中…";
+  try {
+    const data = await api("/api/settings/probe", {
+      kind,
+      base_url: val(baseId),
+      api_key: val(keyId),
+    });
+    const list = document.getElementById(modelId + "List");
+    list.innerHTML = data.models.map((m) => `<option value="${m}"></option>`).join("");
+    if (hint) {
+      hint.textContent = data.source === "hint"
+        ? `（${data.models.length} 个候选，仅供参考）`
+        : `（已拉取 ${data.models.length} 个）`;
+    }
+    const input = document.getElementById(modelId);
+    if (!input.value && data.models.length) input.value = data.models[0];
+  } catch (e) {
+    if (hint) hint.textContent = "";
+    toast(e.message);
+  }
 }
 
 function updateKeyPill(state) {

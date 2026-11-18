@@ -1,4 +1,4 @@
-"""演示用 Web 服务：把领域内核包一层 HTTP 接口，给面试演示用。
+﻿"""演示用 Web 服务：把领域内核包一层 HTTP 接口，给面试演示用。
 
 只做展示，不含任何生成调用。所有数字都来自 app/ 下的真实实现：
 状态机、校验、报价、额度冻结、影响面。
@@ -29,6 +29,7 @@ from app.domain import (  # noqa: E402
     ShotSize,
 )
 from app.impact import build_impact  # noqa: E402
+from app.llm import LLMError, VIDEO_MODEL_HINTS, list_models  # noqa: E402
 from app.planning import DEFAULT_SCRIPT, plan_from_script  # noqa: E402
 from app.pricing import (  # noqa: E402
     BudgetExceeded,
@@ -40,7 +41,7 @@ from app.pricing import (  # noqa: E402
     estimate_plan,
     make_quote,
 )
-from app.settings import ProviderConfig, SettingsStore  # noqa: E402
+from app.settings import ProviderConfig, SettingsStore, is_masked  # noqa: E402
 from app.scriptfile import ScriptParseError, extract_text  # noqa: E402
 from app.state import InvalidTransition, Stage, Task  # noqa: E402
 from app.validate import validate_plan  # noqa: E402
@@ -656,3 +657,38 @@ async def upload_script(file: UploadFile = File(...)) -> dict:
         "chars": len(text),
         "text": text,
     }
+
+
+class ProbeIn(BaseModel):
+    kind: str = "llm"  # llm | video
+    base_url: str = ""
+    api_key: str = ""
+
+
+@app.post("/api/settings/probe")
+def probe_models(payload: ProbeIn) -> dict:
+    """拉取可用模型列表，供设置面板下拉选择。
+
+    请求里可以只带 base_url（密钥留空则用已保存的）；返回掩码值视为"用已存的"。
+    """
+    config = settings_store.config
+    is_video = payload.kind == "video"
+    base = (payload.base_url or (config.video_base_url if is_video else config.llm_base_url)).strip()
+    key = (payload.api_key or "").strip()
+    if not key or is_masked(key):
+        key = config.video_api_key if is_video else config.llm_api_key
+    if not base:
+        raise HTTPException(status_code=400, detail="请先填写 Base URL")
+
+    if is_video:
+        # 视频服务多为厂商私有协议，不通用的 /models，只回候选
+        return {"kind": "video", "source": "hint", "models": VIDEO_MODEL_HINTS}
+
+    if not key:
+        raise HTTPException(status_code=400, detail="请先填写 API Key")
+
+    try:
+        models = list_models(base, key)
+    except LLMError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"kind": "llm", "source": "api", "models": models}
