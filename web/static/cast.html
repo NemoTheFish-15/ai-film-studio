@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>② 人物形象 · AI 视频制片 Agent</title>
+<link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand">AI 视频制片 Agent <small>受控生成 · 演示</small></div>
+  <div class="right">
+    <span class="badge" id="keyPill">LLM 未配置</span>
+    <button class="btn sm" onclick="openSettings()">⚙ 设置</button>
+  </div>
+</header>
+<nav class="tabs" id="nav"></nav>
+
+<main>
+  <h1 class="page-title">② 人物形象</h1>
+  <p class="page-desc">角色是"资产"：有版本、可复用。定板之后版本冻结，下游镜头只引用版本号。</p>
+
+  <section class="card">
+    <h2>三视图</h2>
+    <p class="hint">工程上建议先定正视图，再用它作参考图生成侧视图 / 背视图——一次出三张，细节容易漂。</p>
+    <div class="views" id="views">
+      <div class="view">
+        <div class="cap"><span>正视图</span><span class="badge info">基准</span></div>
+        <div class="box">未生成</div>
+        <div style="padding:8px 12px"><button class="btn sm" disabled title="生成链路未接入">重新生成</button></div>
+      </div>
+      <div class="view">
+        <div class="cap"><span>侧视图</span><span class="badge">由正视图派生</span></div>
+        <div class="box">未生成</div>
+        <div style="padding:8px 12px"><button class="btn sm" disabled>重新生成</button></div>
+      </div>
+      <div class="view">
+        <div class="cap"><span>背视图</span><span class="badge">由正视图派生</span></div>
+        <div class="box">未生成</div>
+        <div style="padding:8px 12px"><button class="btn sm" disabled>重新生成</button></div>
+      </div>
+    </div>
+    <div class="row">
+      <input type="file" id="upload" accept="image/*" style="max-width:300px" disabled
+             title="上传替换：接入素材服务后启用" />
+      <span class="muted">支持上传自己的定妆图替换（接入后启用）；上传需校验分辨率、背景与朝向</span>
+    </div>
+    <div class="placeholder" style="margin-top:12px">
+      三视图生成尚未接入模型。当前页面用于确认版式与流转：形象定板 → 才能进入分镜。
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>角色清单</h2>
+    <div id="chars" class="muted">—</div>
+    <div class="row end">
+      <button class="btn primary" id="lockBtn" disabled>形象定板</button>
+    </div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+<script>
+async function initPage(state) {
+  renderChars(state);
+  const atGate = state.stage === "awaiting_casting_lock";
+  const btn = document.getElementById("lockBtn");
+  btn.disabled = !atGate;
+  btn.title = atGate ? "" : "需先完成剧本解析";
+  btn.onclick = lockCasting;
+}
+
+function renderChars(state) {
+  const box = document.getElementById("chars");
+  const chars = state.characters || [];
+  if (!chars.length) { box.textContent = "暂无角色"; return; }
+  box.innerHTML = `<table><thead><tr><th>角色</th><th>版本</th><th>槽位</th><th>状态</th></tr></thead><tbody>
+    ${chars.map((c) => `<tr>
+      <td><b>${c.name}</b> <span class="mono muted">${c.character_id}</span></td>
+      <td>v${c.version}</td>
+      <td class="muted">${Object.entries(c.spec).map(([k, v]) => `${k}:${v}`).join(" · ")}</td>
+      <td><span class="badge ok">已定板</span></td>
+    </tr>`).join("")}
+  </tbody></table>`;
+}
+
+async function lockCasting() {
+  try {
+    await api("/api/event", { event: "lock_casting" });
+    toast("形象已定板，版本冻结", "ok");
+    location.href = "/board";
+  } catch (e) { toast(e.message); }
+}
+</script>
+</body>
+</html>

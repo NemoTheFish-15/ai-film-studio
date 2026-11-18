@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>④ 生成 · AI 视频制片 Agent</title>
+<link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand">AI 视频制片 Agent <small>受控生成 · 演示</small></div>
+  <div class="right">
+    <span class="badge" id="keyPill">LLM 未配置</span>
+    <button class="btn sm" onclick="openSettings()">⚙ 设置</button>
+  </div>
+</header>
+<nav class="tabs" id="nav"></nav>
+
+<main>
+  <h1 class="page-title">④ 生成</h1>
+  <p class="page-desc">按分镜编号逐条生成。合格的变绿、不合格的填意见重做、每条都能查历史。</p>
+
+  <div class="split">
+    <section class="card side">
+      <h2>进度</h2>
+      <p class="hint">关掉页面也不影响后端任务（接入后）。</p>
+      <ul class="progress-list" id="progress"></ul>
+      <div class="row" style="margin-top:14px">
+        <button class="btn primary sm" id="startBtn">开始生成</button>
+        <button class="btn sm" id="qaBtn">送质检</button>
+      </div>
+      <div class="placeholder" style="margin-top:12px">
+        真实生成未接入：按钮只推进状态机，不产生视频文件。
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>片段列表</h2>
+      <p class="hint">第一列是分镜编号，与③分镜页一一对应。</p>
+      <table id="clipTable">
+        <thead>
+          <tr><th style="width:76px">编号</th><th style="width:64px">时长</th><th style="width:110px">状态</th>
+              <th style="width:64px">版本</th><th>操作</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+
+<script src="/static/app.js"></script>
+<script>
+let S = null;
+const open = { history: new Set(), reject: null };
+
+async function initPage(state) { S = state; render(); }
+
+function rowState(shotId) {
+  const r = (S.reviews || {})[shotId];
+  if (!r || !r.verdict || r.verdict === "pending") return "pending";
+  return r.verdict;
+}
+
+function render() {
+  renderProgress();
+  renderTable();
+  renderStageButtons();
+}
+
+function renderProgress() {
+  const items = S.plan.shots.map((s) => {
+    const st = rowState(s.shot_id);
+    const cls = st === "approved" ? "ok" : st === "rejected" ? "bad" : "run";
+    const label = st === "approved" ? "已通过" : st === "rejected" ? "需重做" : "待生成";
+    return `<li><span class="dot ${cls}"></span><span class="mono">${s.shot_id}</span>
+      <span class="muted">${label}</span></li>`;
+  }).join("");
+  document.getElementById("progress").innerHTML = items;
+}
+
+function renderTable() {
+  const rows = [];
+  for (const s of S.plan.shots) {
+    const st = rowState(s.shot_id);
+    const rec = (S.reviews || {})[s.shot_id];
+    const trClass = st === "approved" ? "approved" : st === "rejected" ? "rejected" : "";
+    const badge = st === "approved" ? '<span class="badge ok">合格</span>'
+      : st === "rejected" ? '<span class="badge bad">不合格</span>'
+      : '<span class="badge">待生成</span>';
+    const ver = rec && rec.history ? "v" + rec.history.length : "—";
+    rows.push(`<tr class="${trClass}">
+      <td class="mono"><b>${s.shot_id}</b></td>
+      <td class="num">${s.duration}s</td>
+      <td>${badge}${rec && rec.note ? `<div class="muted" style="margin-top:3px">${rec.note}</div>` : ""}</td>
+      <td class="num">${ver}</td>
+      <td>
+        <button class="btn sm" onclick="approve('${s.shot_id}')">合格</button>
+        <button class="btn sm danger" onclick="askReject('${s.shot_id}')">不合格</button>
+        <button class="btn sm ghost" onclick="toggleHistory('${s.shot_id}')">历史</button>
+      </td></tr>`);
+
+    if (open.reject === s.shot_id) {
+      rows.push(`<tr><td colspan="5" style="background:#fef7f7">
+        <div class="field" style="margin:0">
+          <label>需要修改的点（会作为重生成的结构化意见）</label>
+          <textarea id="note-${s.shot_id}" style="min-height:64px"
+            placeholder="例如：第 2 秒侧脸不像定板角色；运镜太快">${(rec && rec.note) || ""}</textarea>
+        </div>
+        <div class="row end" style="margin-top:8px">
+          <button class="btn sm" onclick="cancelReject()">取消</button>
+          <button class="btn sm danger" onclick="confirmReject('${s.shot_id}')">提交并要求重做</button>
+        </div></td></tr>`);
+    }
+
+    if (open.history.has(s.shot_id)) {
+      const hist = (rec && rec.history) || [];
+      rows.push(`<tr><td colspan="5" style="background:#fbfcfe">
+        <div class="muted" style="margin-bottom:6px">提示词（溯源用，真实版本应记录生成时实际 prompt 与 seed）</div>
+        <div class="mono" style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
+          ${(rec && rec.prompt) || "尚无生成记录"}
+        </div>
+        <div class="muted" style="margin-bottom:6px">操作历史</div>
+        ${hist.length ? `<table><thead><tr><th>时间</th><th>结果</th><th>意见</th></tr></thead><tbody>
+          ${hist.map((h) => `<tr><td class="mono muted">${(h.at || "").replace("T", " ")}</td>
+            <td>${h.verdict === "approved" ? "合格" : h.verdict === "rejected" ? "不合格" : h.verdict}</td>
+            <td class="muted">${h.note || "—"}</td></tr>`).join("")}
+        </tbody></table>` : '<div class="muted">—</div>'}
+      </td></tr>`);
+    }
+  }
+  document.querySelector("#clipTable tbody").innerHTML = rows.join("");
+}
+
+function renderStageButtons() {
+  const stage = S.stage;
+  const startBtn = document.getElementById("startBtn");
+  startBtn.disabled = stage !== "board_locked";
+  startBtn.title = startBtn.disabled ? "需先完成分镜定板" : "";
+
+  const qaBtn = document.getElementById("qaBtn");
+  const qaMap = {
+    generating: { ev: "qa", label: "送质检" },
+    qa: { ev: "qa_pass", label: "质检通过 → 合成" },
+    repairing: { ev: "qa", label: "重新送检" },
+    compositing: { ev: "compose_done", label: "合成完成" },
+  };
+  const conf = qaMap[stage];
+  qaBtn.disabled = !conf;
+  qaBtn.textContent = conf ? conf.label : "推进生成";
+  qaBtn.onclick = conf ? () => fire(conf.ev) : null;
+}
+
+async function fire(ev) {
+  try {
+    S = await api("/api/event", { event: ev });
+    render();
+    toast("阶段推进：" + S.stage_label, "ok");
+  } catch (e) { toast(e.message); }
+}
+
+async function approve(shotId) {
+  try {
+    S = await api("/api/review", { shot_id: shotId, verdict: "approved", note: "" });
+    open.reject = null;
+    render();
+  } catch (e) { toast(e.message); }
+}
+
+function askReject(shotId) { open.reject = shotId; render(); }
+function cancelReject() { open.reject = null; render(); }
+
+async function confirmReject(shotId) {
+  const note = (document.getElementById("note-" + shotId) || {}).value || "";
+  if (!note.trim()) { toast("请填写需要修改的点"); return; }
+  try {
+    S = await api("/api/review", { shot_id: shotId, verdict: "rejected", note });
+    open.reject = null;
+    render();
+    toast("已记录，可重做 " + shotId, "ok");
+  } catch (e) { toast(e.message); }
+}
+
+function toggleHistory(shotId) {
+  if (open.history.has(shotId)) open.history.delete(shotId);
+  else open.history.add(shotId);
+  render();
+}
+</script>
+</body>
+</html>

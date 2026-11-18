@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -190,6 +190,8 @@ class Session:
         self.plan_version = 0
         self._estimate_cache: dict[tuple, object] = {}
         self.plan_meta: dict | None = None
+        # ---- 审核（板块④）：shot_id -> 记录 ----
+        self.reviews: dict[str, dict] = {}
 
 
 session = Session()
@@ -343,6 +345,7 @@ def serialise_state() -> dict:
             "available": session.budget.available_cny,
         },
         "issues": [str(i) for i in issues],
+        "reviews": session.reviews,
         "script": session.script,
         "plan_meta": session.plan_meta,
         "settings": {
@@ -355,8 +358,93 @@ def serialise_state() -> dict:
 
 
 @app.get("/")
-def index() -> FileResponse:
+def index() -> RedirectResponse:
+    return RedirectResponse("/script")
+
+
+@app.get("/classic")
+def classic() -> FileResponse:
+    """旧版单页演示，保留作为兜底。"""
     return FileResponse(str(static_dir / "index.html"))
+
+
+# ---------------- 导航（服务端守卫，防跳步） ----------------
+STAGE_SEQUENCE = [
+    Stage.DRAFT, Stage.PLANNING, Stage.CASTING, Stage.AWAITING_CASTING_LOCK,
+    Stage.CASTING_LOCKED, Stage.STORYBOARDING, Stage.AWAITING_BOARD_LOCK,
+    Stage.BOARD_LOCKED, Stage.GENERATING, Stage.QA, Stage.REPAIRING,
+    Stage.COMPOSITING, Stage.AWAITING_FINAL, Stage.DELIVERED,
+]
+#: 阶段没在序列里时的保守取值（改稿仍保有分镜，不锁死下游）
+STAGE_FALLBACK = {Stage.REVISING: 7, Stage.FAILED: 1, Stage.CANCELLED: 0}
+
+PAGE_DEFS = [
+    {"key": "script", "num": "①", "label": "剧本", "path": "/script", "need": 0,
+     "reason": ""},
+    {"key": "cast", "num": "②", "label": "人物形象", "path": "/cast", "need": 1,
+     "reason": "需先解析剧本"},
+    {"key": "board", "num": "③", "label": "分镜", "path": "/board", "need": 4,
+     "reason": "需先完成形象定板"},
+    {"key": "generate", "num": "④", "label": "生成", "path": "/generate", "need": 7,
+     "reason": "需先完成分镜定板"},
+    {"key": "edit", "num": "⑤", "label": "剪辑", "path": "/edit", "need": 11,
+     "reason": "需先完成片段生成"},
+]
+
+
+def stage_index(stage: Stage) -> int:
+    if stage in STAGE_SEQUENCE:
+        return STAGE_SEQUENCE.index(stage)
+    return STAGE_FALLBACK.get(stage, 0)
+
+
+def nav_pages() -> list[dict]:
+    current = stage_index(session.task.stage)
+    pages = []
+    for page in PAGE_DEFS:
+        item = dict(page)
+        item["status"] = "available" if current >= page["need"] else "locked"
+        pages.append(item)
+    return pages
+
+
+@app.get("/api/nav")
+def get_nav() -> dict:
+    return {"stage": session.task.stage.value, "pages": nav_pages()}
+
+
+def _serve_page(key: str):
+    """服务端守卫：未解锁的板块直接送回最后一个可用页面。"""
+    page = next(p for p in PAGE_DEFS if p["key"] == key)
+    if stage_index(session.task.stage) < page["need"]:
+        reachable = [p for p in PAGE_DEFS if stage_index(session.task.stage) >= p["need"]]
+        return RedirectResponse(reachable[-1]["path"])
+    return FileResponse(str(static_dir / f"{key}.html"))
+
+
+@app.get("/script")
+def page_script():
+    return _serve_page("script")
+
+
+@app.get("/cast")
+def page_cast():
+    return _serve_page("cast")
+
+
+@app.get("/board")
+def page_board():
+    return _serve_page("board")
+
+
+@app.get("/generate")
+def page_generate():
+    return _serve_page("generate")
+
+
+@app.get("/edit")
+def page_edit():
+    return _serve_page("edit")
 
 
 @app.get("/api/state")
@@ -517,3 +605,38 @@ def impact(payload: ImpactIn) -> dict:
         "full_cost": report.full_rerun_cost_cny,
         "saved": report.saved_cny,
     }
+
+# ---------------- 片段审核（板块④） ----------------
+def _now_iso() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _prompt_for(shot) -> str:
+    """由镜头结构拼出的提示词占位（真实版本应来自生成时的实际 prompt）。"""
+    bits = [f"{shot.shot_size.value} 景别", f"{shot.camera_move.value} 运镜", f"{shot.duration:g}s"]
+    if shot.characters:
+        bits.append("角色 " + ", ".join(f"{c.character_id} v{c.version}" for c in shot.characters))
+    return "，".join(bits) + f"；{shot.action}"
+
+
+class ReviewIn(BaseModel):
+    shot_id: str
+    verdict: str  # approved | rejected | pending
+    note: str = ""
+
+
+@app.post("/api/review")
+def review_clip(payload: ReviewIn) -> dict:
+    if payload.verdict not in {"approved", "rejected", "pending"}:
+        raise HTTPException(status_code=400, detail="verdict 仅支持 approved / rejected / pending")
+    shot = next((s for s in session.plan.shots if s.shot_id == payload.shot_id), None)
+    if shot is None:
+        raise HTTPException(status_code=404, detail="镜头不存在")
+
+    record = session.reviews.get(payload.shot_id) or {"history": []}
+    entry = {"verdict": payload.verdict, "note": payload.note.strip(), "at": _now_iso()}
+    record.update(entry)
+    record["prompt"] = _prompt_for(shot)
+    record["history"] = list(record.get("history", [])) + [entry]
+    session.reviews[payload.shot_id] = record
+    return serialise_state()

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>① 剧本 · AI 视频制片 Agent</title>
+<link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand">AI 视频制片 Agent <small>受控生成 · 演示</small></div>
+  <div class="right">
+    <span class="badge" id="keyPill">LLM 未配置</span>
+    <button class="btn sm" onclick="openSettings()">⚙ 设置</button>
+  </div>
+</header>
+<nav class="tabs" id="nav"></nav>
+
+<main>
+  <h1 class="page-title">① 剧本</h1>
+  <p class="page-desc">粘贴或上传剧本，系统解析出场次与镜头清单。解析结果只做参考，定板前都可以改。</p>
+
+  <section class="card">
+    <h2>剧本输入</h2>
+    <p class="hint">支持直接粘贴文本，或上传 .txt / .md 文件。PDF / Word 暂未接入解析。</p>
+    <textarea id="scriptBox" placeholder="把剧本粘贴到这里…"></textarea>
+    <div class="row">
+      <input type="file" id="fileInput" accept=".txt,.md" style="max-width:280px" />
+      <label class="muted" style="display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="useLlm" checked /> 使用 LLM 解析（未配置则走规则兜底）
+      </label>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="parseBtn">解析并生成分镜</button>
+      <span class="muted" id="parseMeta"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>解析结果</h2>
+    <p class="hint">这一步只产出「场次 + 镜头清单」，还不涉及任何生成费用。</p>
+    <div id="summary" class="muted">尚未解析</div>
+    <div class="row end">
+      <a class="btn" id="nextBtn" href="/cast">下一步：人物形象 →</a>
+    </div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+<script>
+async function initPage(state) {
+  const box = document.getElementById("scriptBox");
+  box.value = state.script || "";
+  renderSummary(state);
+  document.getElementById("parseBtn").onclick = doParse;
+  document.getElementById("fileInput").onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { box.value = String(reader.result || ""); toast("已读入文件：" + file.name, "ok"); };
+    reader.onerror = () => toast("文件读取失败");
+    reader.readAsText(file, "utf-8");
+  };
+}
+
+function renderSummary(state) {
+  const el = document.getElementById("summary");
+  const meta = state.plan_meta;
+  if (!meta) { el.textContent = "尚未解析"; return; }
+  const src = meta.source === "llm" ? "LLM 解析" : "规则兜底";
+  el.innerHTML = `
+    <div class="row" style="gap:22px;margin-top:0">
+      <span>来源 <b>${src}</b></span>
+      <span>耗时 <b>${meta.elapsed_ms} ms</b></span>
+      <span>镜头 <b>${meta.shot_count}</b> 个</span>
+      <span>总时长 <b>${meta.total_duration}</b> 秒</span>
+      <span>校验 <b style="color:${state.issues.length ? "var(--bad)" : "var(--ok)"}">
+        ${state.issues.length ? state.issues.length + " 项问题" : "通过"}</b></span>
+    </div>
+    ${meta.note ? `<div class="muted" style="margin-top:6px">${meta.note}</div>` : ""}`;
+}
+
+async function doParse() {
+  const btn = document.getElementById("parseBtn");
+  btn.disabled = true; btn.textContent = "解析中…";
+  try {
+    let state = await api("/api/plan", {
+      script: document.getElementById("scriptBox").value,
+      use_llm: document.getElementById("useLlm").checked,
+    });
+    // 解析完成后推进到「等待形象定板」，让下一步可用
+    for (const ev of ["submit", "plan_ready", "casting_ready"]) {
+      if (state.events.some((e) => e.event === ev)) {
+        state = await api("/api/event", { event: ev });
+      }
+    }
+    window.STATE = state;
+    renderSummary(state);
+    const nav = await api("/api/nav");
+    renderNav(nav);
+    toast("解析完成，共 " + state.plan.shot_count + " 个镜头", "ok");
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; btn.textContent = "解析并生成分镜"; }
+}
+</script>
+</body>
+</html>

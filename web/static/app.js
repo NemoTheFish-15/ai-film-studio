@@ -1,0 +1,164 @@
+/* 共享脚本：导航、请求、设置抽屉、提示 */
+
+const fmt = (n) => (typeof n === "number" ? n.toFixed(2) : n);
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || ("请求失败 " + res.status));
+  return data;
+}
+
+function toast(msg, kind) {
+  let el = document.getElementById("toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    el.className = "toast";
+    document.body.appendChild(el);
+  }
+  const palette = {
+    error: ["var(--bad)", "#f5cdcd"],
+    ok: ["var(--ok)", "#cfe3d6"],
+  };
+  const [color, border] = palette[kind || "error"];
+  el.style.color = color;
+  el.style.borderColor = border;
+  el.style.borderLeftColor = color;
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 4000);
+}
+
+/* ---------- 导航 ---------- */
+function renderNav(nav) {
+  const host = document.getElementById("nav");
+  if (!host) return;
+  const current = location.pathname.replace(/\/$/, "") || "/script";
+  host.innerHTML = nav.pages
+    .map((p) => {
+      const isCurrent = p.path === current;
+      const cls = ["tab", isCurrent ? "current" : "", p.status === "locked" ? "locked" : ""]
+        .filter(Boolean).join(" ");
+      const inner = `<span class="num">${p.num}</span><span>${p.label}</span>`
+        + (p.status === "locked" ? '<span class="lock">🔒</span>' : "");
+      return p.status === "locked"
+        ? `<a class="${cls}" title="${p.reason || "尚未解锁"}">${inner}</a>`
+        : `<a class="${cls}" href="${p.path}">${inner}</a>`;
+    })
+    .join("");
+}
+
+/* ---------- 设置抽屉（所有页面共用一份） ---------- */
+const SETTINGS_FIELDS = [
+  ["llm_base_url", "llmBase", "Base URL", "https://api.deepseek.com/v1", "text"],
+  ["llm_api_key", "llmKey", "API Key", "sk-...", "password"],
+  ["llm_model", "llmModel", "模型", "deepseek-chat", "text"],
+  ["video_base_url", "videoBase", "Base URL", "填入后用于生成链路", "text"],
+  ["video_api_key", "videoKey", "API Key", "未接入时留空", "password"],
+  ["video_model", "videoModel", "模型", "可选", "text"],
+];
+
+function mountSettings(state) {
+  const overlay = document.createElement("div");
+  overlay.className = "overlay";
+  overlay.id = "overlay";
+  overlay.innerHTML = `
+    <div class="panel">
+      <h3>设置</h3>
+      <div class="desc">密钥只保存在本机，接口返回一律掩码。保存后后端记住，不会每次生成重新读取。</div>
+      <div class="group">
+        <div class="group-title">剧本解析（OpenAI 兼容接口）</div>
+        ${SETTINGS_FIELDS.slice(0, 3).map(fieldHTML).join("")}
+      </div>
+      <div class="group">
+        <div class="group-title">视频生成（预留）</div>
+        ${SETTINGS_FIELDS.slice(3).map(fieldHTML).join("")}
+      </div>
+      <label class="check"><input type="checkbox" id="persistChk" checked /> 记住到本机（写入 .secrets.json，已 gitignore）</label>
+      <div class="tip">留空不覆盖已保存的值；输入框里的 <span class="mono">****abcd</span> 表示已配置。</div>
+      <div class="actions">
+        <button class="btn danger" id="setClear">清空</button>
+        <button class="btn" id="setCancel">取消</button>
+        <button class="btn primary" id="setSave">保存</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeSettings(); });
+  document.getElementById("setCancel").onclick = closeSettings;
+  document.getElementById("setSave").onclick = saveSettings;
+  document.getElementById("setClear").onclick = clearSettings;
+  updateKeyPill(state);
+}
+
+function fieldHTML([key, id, label, ph, type]) {
+  return `<div class="field"><label>${label}</label>
+    <input id="${id}" type="${type}" placeholder="${ph}" autocomplete="off" /></div>`;
+}
+
+function updateKeyPill(state) {
+  const pill = document.getElementById("keyPill");
+  if (!pill || !state || !state.settings) return;
+  const ready = state.settings.llm_ready;
+  pill.textContent = ready ? "LLM 已配置" : "LLM 未配置（走兜底）";
+  pill.className = "badge " + (ready ? "ok" : "wait");
+}
+
+function openSettings() {
+  const state = window.STATE;
+  const m = (state && state.settings && state.settings.masked) || {};
+  SETTINGS_FIELDS.forEach(([key, id]) => {
+    const el = document.getElementById(id);
+    if (el) el.value = m[key] || "";
+  });
+  document.getElementById("persistChk").checked = !(state && state.settings && state.settings.persisted === false);
+  document.getElementById("overlay").classList.add("show");
+}
+function closeSettings() {
+  const el = document.getElementById("overlay");
+  if (el) el.classList.remove("show");
+}
+
+async function saveSettings() {
+  const body = { persist: document.getElementById("persistChk").checked };
+  SETTINGS_FIELDS.forEach(([key, id]) => {
+    const el = document.getElementById(id);
+    if (el) body[key] = el.value.trim();
+  });
+  try {
+    const state = await api("/api/settings", body);
+    window.STATE = Object.assign({}, window.STATE, { settings: state });
+    updateKeyPill(window.STATE);
+    closeSettings();
+    toast("已保存：后端已记住，不再读配置文件", "ok");
+  } catch (e) { toast(e.message); }
+}
+
+async function clearSettings() {
+  try {
+    const state = await api("/api/settings/clear", {});
+    window.STATE = Object.assign({}, window.STATE, { settings: state });
+    updateKeyPill(window.STATE);
+    closeSettings();
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- 启动 ---------- */
+async function boot() {
+  try {
+    const [state, nav] = await Promise.all([api("/api/state"), api("/api/nav")]);
+    window.STATE = state;
+    renderNav(nav);
+    mountSettings(state);
+    if (window.initPage) await window.initPage(state, nav);
+  } catch (e) {
+    toast("加载失败：" + e.message);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", boot);

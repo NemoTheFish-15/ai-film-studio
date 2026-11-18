@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>③ 分镜 · AI 视频制片 Agent</title>
+<link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand">AI 视频制片 Agent <small>受控生成 · 演示</small></div>
+  <div class="right">
+    <span class="badge" id="keyPill">LLM 未配置</span>
+    <button class="btn sm" onclick="openSettings()">⚙ 设置</button>
+  </div>
+</header>
+<nav class="tabs" id="nav"></nav>
+
+<main>
+  <h1 class="page-title">③ 分镜</h1>
+  <p class="page-desc">编号是主键，下游片段、审核、历史全部引用它。定板后这一版结构冻结。</p>
+
+  <section class="card">
+    <h2>分镜表</h2>
+    <p class="hint">6 项不变量：单镜 4–6 秒、总时长 30–45 秒、镜头 8–14、运镜白名单、角色版本已定板、预算上限。</p>
+    <div style="max-height:440px;overflow:auto">
+      <table id="shotTable">
+        <thead><tr><th>编号</th><th>时长</th><th>景别</th><th>运镜</th><th>角色</th><th>动作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="validateBox" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <h2>定板与流转</h2>
+    <div class="row" style="margin-top:0">
+      <span class="badge" id="stageBadge">—</span>
+      <span class="spacer"></span>
+      <button class="btn" id="genBoardBtn">① 生成分镜</button>
+      <button class="btn primary" id="lockBoardBtn" disabled>② 分镜定板</button>
+    </div>
+    <div class="placeholder" style="margin-top:12px">
+      分镜表当前为只读。单元格编辑（改时长 / 换运镜 / 调动作）在下一版接入，定板前允许改。
+    </div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+<script>
+async function initPage(state) {
+  renderShots(state);
+  renderStage(state);
+  document.getElementById("genBoardBtn").onclick = genBoard;
+  document.getElementById("lockBoardBtn").onclick = lockBoard;
+}
+
+function renderShots(state) {
+  document.querySelector("#shotTable tbody").innerHTML = state.plan.shots.map((s) => `
+    <tr>
+      <td class="mono"><b>${s.shot_id}</b></td>
+      <td class="num">${s.duration}s</td>
+      <td>${s.shot_size}</td>
+      <td>${s.camera_move}</td>
+      <td>${s.characters.length ? s.characters.join(", ") : '<span class="muted">空镜</span>'}</td>
+      <td class="muted">${s.action}</td>
+    </tr>`).join("");
+
+  const box = document.getElementById("validateBox");
+  box.innerHTML = state.issues.length
+    ? '<ul class="issues">' + state.issues.map((i) => `<li>${i}</li>`).join("") + "</ul>"
+    : '<div class="ok-line">✓ 6 项不变量校验通过</div>';
+}
+
+function renderStage(state) {
+  const badge = document.getElementById("stageBadge");
+  badge.textContent = state.stage_label;
+  badge.className = "badge " + (state.stage === "awaiting_board_lock" ? "wait" : "info");
+  document.getElementById("genBoardBtn").disabled = state.stage !== "casting_locked";
+  const lockBtn = document.getElementById("lockBoardBtn");
+  lockBtn.disabled = state.stage !== "awaiting_board_lock";
+  lockBtn.title = lockBtn.disabled ? "需先生成分镜" : "";
+}
+
+async function genBoard() {
+  try {
+    await api("/api/event", { event: "storyboard_start" });
+    await api("/api/event", { event: "board_ready" });
+    toast("分镜已生成，等待定板", "ok");
+    location.reload();
+  } catch (e) { toast(e.message); }
+}
+
+async function lockBoard() {
+  try {
+    await api("/api/event", { event: "lock_board" });
+    toast("分镜已定板，可以进入生成", "ok");
+    location.href = "/generate";
+  } catch (e) { toast(e.message); }
+}
+</script>
+</body>
+</html>
