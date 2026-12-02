@@ -1,5 +1,5 @@
 [project]
-name = "ai-film-agent"
+name = "ai-film-studio"
 version = "0.1.0"
 description = "受控生成的 AI 视频制片 Agent 领域内核：定板版本、报价引擎、计划校验、改稿影响面"
 readme = "README.md"

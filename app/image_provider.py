@@ -151,7 +151,7 @@ def download_image(url: str) -> bytes:
             return base64.b64decode(url.split(",", 1)[1])
         except (IndexError, ValueError) as exc:
             raise ImageError("data URL 解码失败") from exc
-    request = urllib.request.Request(url, headers={"User-Agent": "ai-film-agent/1.0"}, method="GET")
+    request = urllib.request.Request(url, headers={"User-Agent": "ai-film-studio/1.0"}, method="GET")
     try:
         with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response:
             content = response.read()

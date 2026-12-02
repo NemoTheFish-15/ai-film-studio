@@ -474,7 +474,7 @@ C 组的意义：如果分级 Repair 让"单条可用成本"低于 B，就证明
 ## 10. 目录结构
 
 ```
-ai-film-agent/
+ai-film-studio/
 ├─ app/
 │  ├─ agent/
 │  │  ├─ runtime.py        # 执行循环、状态机、断点恢复、超时

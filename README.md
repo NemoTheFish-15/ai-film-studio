@@ -1,6 +1,6 @@
 ﻿# AI 视频制片 Agent
 
-[![CI](https://github.com/NemoTheFish-15/ai-film-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/NemoTheFish-15/ai-film-agent/actions/workflows/ci.yml)
+[![CI](https://github.com/NemoTheFish-15/ai-film-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/NemoTheFish-15/ai-film-studio/actions/workflows/ci.yml)
 
 > 从剧本到成片的**受控生成**：先定形象、再定分镜，两次人工定板后才进入花钱的生成阶段；
 > 每个镜头绑定角色版本，改稿只重做受影响的镜头。
@@ -52,10 +52,10 @@
 
 ```bash
 git clone <repo-url>
-cd ai-film-agent
+cd ai-film-studio
 
 # 无需安装任何依赖
-python -m unittest discover -s tests -v   # 102 个测试
+python -m unittest discover -s tests -v   # 117 个测试
 python scripts/demo.py                    # 端到端演示
 ```
 
@@ -161,7 +161,7 @@ HTTP 失败会带出服务端响应体里的真实错误（例如 `Account quota
 ## 目录结构
 
 ```
-ai-film-agent/
+ai-film-studio/
 ├─ app/
 │  ├─ domain.py      # 角色规格 / 定板快照 / 镜头 / 计划 + 业务不变量
 │  ├─ state.py       # 任务状态机（转移表驱动，可序列化）
