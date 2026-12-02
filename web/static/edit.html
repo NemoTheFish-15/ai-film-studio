@@ -3,33 +3,35 @@
 <head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>⑤ 剪辑 · AI 视频制片 Agent</title>
-<link rel="stylesheet" href="/static/app.css" />
+<link rel="stylesheet" href="/static/app.css?v=5" />
 </head>
 <body>
 <header class="top">
-  <div class="brand">AI 视频制片 Agent <small>受控生成 · 演示</small></div>
+  <div class="brand"><span class="mark">影</span>AI 视频制片 Agent <small>受控生成 · 演示</small></div>
   <div class="right">
-    <span class="badge" id="keyPill">LLM 未配置</span>
+    <span class="badge" id="keyPill">LLM 兜底 · 视频演示</span>
     <button class="btn sm" onclick="openSettings()">⚙ 设置</button>
   </div>
 </header>
 <nav class="tabs" id="nav"></nav>
 
 <main>
-  <h1 class="page-title">⑤ 剪辑</h1>
-  <p class="page-desc">按分镜顺序拼接，只做"排列 + 配音 + 字幕 + 导出"，不做多轨时间线。</p>
+  <div class="page-head">
+    <div class="eyebrow">Step 05 / Compositing</div>
+    <h1 class="page-title">⑤ 剪辑</h1>
+    <p class="page-desc">按分镜编号拼接，只收入合格片段；不合格的显示为缺口。导出规格可选，真正编码需接 FFmpeg。</p>
+  </div>
 
   <section class="card">
     <h2>时间线（按编号顺序）</h2>
-    <p class="hint">只收入"合格"的片段；不合格的会在这里显示为缺口。</p>
+    <p class="hint">缩略图来自④生成板块当前版本的片段；合格片段才进入成片。</p>
     <div id="timeline"></div>
-    <div class="row">
-      <span class="muted" id="summary"></span>
-    </div>
+    <div class="row"><span class="muted" id="summary"></span></div>
+    <div class="row end"><a class="btn ghost" href="/generate">← 返回生成</a></div>
   </section>
 
   <section class="card">
-    <h2>导出</h2>
+    <h2>合成与导出</h2>
     <div class="row" style="margin-top:0;gap:22px">
       <label class="muted" style="display:flex;align-items:center;gap:6px">
         <input type="radio" name="spec" checked /> 9:16（竖屏）
@@ -42,53 +44,115 @@
       </label>
     </div>
     <div class="row">
+      <button class="btn" id="advanceBtn">推进流程</button>
+      <button class="btn" id="previewBtn">预览成片</button>
       <button class="btn primary" id="exportBtn" disabled>导出成片</button>
-      <span class="muted">导出需接入 FFmpeg 合成（未实现）</span>
-    </div>
-    <div class="placeholder" style="margin-top:12px">
-      剪辑板块先只做版式：按编号排序 + 缺口提示 + 导出规格选择。多轨拖拽不做——真要精剪，导出到剪映。
+      <span class="muted">导出编码尚未接入；预览用占位帧按编号顺序拼接。</span>
     </div>
   </section>
 </main>
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=5"></script>
 <script>
+let S = null;
+const NEXT = {
+  generating: { ev: "qa", label: "送质检" },
+  qa: { ev: "qa_pass", label: "质检通过 → 合成" },
+  repairing: { ev: "qa", label: "重新送检" },
+  compositing: { ev: "compose_done", label: "合成完成" },
+  awaiting_final: { ev: "approve", label: "确认交付" },
+};
+
 async function initPage(state) {
-  renderTimeline(state);
+  S = state;
+  document.getElementById("advanceBtn").onclick = advance;
+  document.getElementById("previewBtn").onclick = preview;
+  document.getElementById("exportBtn").onclick = preview;
+  render();
 }
 
-function renderTimeline(state) {
-  const reviews = state.reviews || {};
-  const shots = state.plan.shots;
-  const approved = shots.filter((s) => (reviews[s.shot_id] || {}).verdict === "approved");
-  const missing = shots.filter((s) => (reviews[s.shot_id] || {}).verdict !== "approved");
+function active(shotId) {
+  const rid = S.active_clip && S.active_clip[shotId];
+  const list = (S.clips && S.clips[shotId]) || [];
+  return list.find((r) => r.id === rid) || list.slice(-1)[0] || null;
+}
 
-  document.getElementById("timeline").innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap">
+function render() {
+  const shots = S.plan.shots || [];
+  const approved = shots.filter((s) => {
+    const rec = active(s.shot_id);
+    return rec && rec.status === "approved";
+  });
+  const missing = shots.filter((s) => !approved.includes(s));
+
+  document.getElementById("timeline").innerHTML = `<div class="timeline">
     ${shots.map((s) => {
-      const st = (reviews[s.shot_id] || {}).verdict;
-      const ok = st === "approved";
-      const rejected = st === "rejected";
-      const bg = ok ? "var(--ok-bg)" : rejected ? "var(--bad-bg)" : "#f1f3f6";
-      const border = ok ? "#cfe3d6" : rejected ? "#f5cdcd" : "#dde3ea";
-      const color = ok ? "var(--ok)" : rejected ? "var(--bad)" : "#9aa3af";
-      return `<div style="flex:0 0 auto;min-width:${Math.max(56, s.duration * 14)}px;padding:10px 12px;
-        border:1px solid ${border};background:${bg};border-radius:8px;text-align:center">
-        <div class="mono" style="color:${color};font-weight:600">${s.shot_id}</div>
-        <div class="muted" style="font-size:11px">${s.duration}s</div></div>`;
+      const rec = active(s.shot_id);
+      const ok = rec && rec.status === "approved";
+      const rejected = rec && (rec.status === "rejected" || rec.status === "failed");
+      const cls = ok ? "ok" : rejected ? "bad" : "";
+      const thumb = rec && rec.content
+        ? `<img class="thumb" src="${rec.content}" alt="${s.shot_id}" />`
+        : '<div class="thumb empty">—</div>';
+      return `<div class="clip-cell ${cls}">
+        ${thumb}
+        <div class="mono"><b>${s.shot_id}</b></div>
+        <div class="muted">${s.duration}s</div>
+      </div>`;
     }).join("")}
   </div>`;
 
   const total = approved.reduce((sum, s) => sum + s.duration, 0);
   document.getElementById("summary").innerHTML =
     `已就绪 <b>${approved.length}</b>/${shots.length} 段，合计 <b>${total.toFixed(1)}</b> 秒`
-    + (missing.length ? `　缺口：<span class="mono">${missing.map((s) => s.shot_id).join(", ")}</span>` : "　✓ 无缺口");
+    + (missing.length
+      ? `　缺口：<span class="mono">${missing.map((s) => s.shot_id).join(", ")}</span>`
+      : "　✓ 无缺口");
 
-  const delivered = state.stage === "delivered";
-  document.getElementById("exportBtn").disabled = !delivered;
-  document.getElementById("exportBtn").title = delivered ? "" : "需先完成合成与确认";
-  if (delivered) {
-    document.getElementById("exportBtn").textContent = "已交付";
-  }
+  const conf = NEXT[S.stage];
+  const adv = document.getElementById("advanceBtn");
+  adv.disabled = !conf;
+  adv.textContent = conf ? conf.label : "流程已完结";
+
+  const exportBtn = document.getElementById("exportBtn");
+  exportBtn.disabled = S.stage !== "delivered";
+  exportBtn.title = exportBtn.disabled ? "需先完成合成与确认" : "预览并导出";
+}
+
+async function advance() {
+  const conf = NEXT[S.stage];
+  if (!conf) return;
+  try {
+    S = await api("/api/event", { event: conf.ev });
+    render();
+    toast("阶段推进：" + S.stage_label, "ok");
+  } catch (e) { toast(e.message); }
+}
+
+function preview() {
+  const approved = (S.plan.shots || []).filter((s) => {
+    const rec = active(s.shot_id);
+    return rec && rec.status === "approved";
+  });
+  if (!approved.length) { toast("还没有合格片段可预览"); return; }
+  const spec = document.querySelector('input[name="spec"]:checked').parentElement.textContent.trim();
+  const overlay = document.createElement("div");
+  overlay.className = "overlay show";
+  overlay.innerHTML = `<div class="panel" style="width:720px">
+    <h3>成片预览 · ${esc(spec)}</h3>
+    <div class="desc">按分镜编号顺序拼接 ${approved.length} 段，合计 ${
+      approved.reduce((a, s) => a + s.duration, 0).toFixed(1)} 秒。占位帧，非真实视频。</div>
+    <div class="preview-grid">
+      ${approved.map((s) => {
+        const rec = active(s.shot_id);
+        return `<div><img class="thumb" style="width:100%;height:auto" src="${rec.content}" alt="${s.shot_id}" />
+          <div class="mono muted">${s.shot_id} · ${s.duration}s</div></div>`;
+      }).join("")}
+    </div>
+    <div class="actions"><button class="btn" onclick="this.closest('.overlay').remove()">关闭</button></div>
+  </div>`;
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+  document.body.appendChild(overlay);
 }
 </script>
 </body>

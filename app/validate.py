@@ -1,4 +1,4 @@
-"""计划校验：6 项不变量。
+"""计划校验：9 项不变量。
 
 校验器是代码，不是 prompt 里的一句「请确保」。模型产出的计划必须先过这一关，
 不通过就把错误信息回给模型修复（最多两次），仍失败则走规则化兜底。
@@ -16,6 +16,7 @@ from .domain import (
     SHOT_DURATION_MAX,
     SHOT_DURATION_MIN,
     ProductionPlan,
+    ShotSize,
 )
 
 
@@ -85,6 +86,43 @@ def validate_plan(
                 ValidationIssue(
                     "camera_move",
                     f"运镜 {shot.camera_move} 不在白名单内",
+                    shot.shot_id,
+                )
+            )
+
+    # 4b. 编号唯一：审核、片段、历史都以 shot_id 为主键，重复会静默丢数据
+    seen_ids: set[str] = set()
+    for shot in plan.shots:
+        if shot.shot_id in seen_ids:
+            issues.append(
+                ValidationIssue(
+                    "duplicate_shot_id",
+                    f"镜头编号 {shot.shot_id} 重复",
+                    shot.shot_id,
+                )
+            )
+        seen_ids.add(shot.shot_id)
+
+    # 4c. 景别合法
+    valid_sizes = set(ShotSize)
+    for shot in plan.shots:
+        if shot.shot_size not in valid_sizes:
+            issues.append(
+                ValidationIssue(
+                    "shot_size",
+                    f"景别 {shot.shot_size} 不在允许集合内",
+                    shot.shot_id,
+                )
+            )
+
+    # 4d. 场次引用存在
+    known_scenes = {scene.scene_id for scene in plan.scenes}
+    for shot in plan.shots:
+        if shot.scene_id not in known_scenes:
+            issues.append(
+                ValidationIssue(
+                    "scene_missing",
+                    f"场次 {shot.scene_id} 不存在",
                     shot.shot_id,
                 )
             )

@@ -3,140 +3,252 @@
 <head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>④ 生成 · AI 视频制片 Agent</title>
-<link rel="stylesheet" href="/static/app.css" />
+<link rel="stylesheet" href="/static/app.css?v=5" />
 </head>
 <body>
 <header class="top">
-  <div class="brand">AI 视频制片 Agent <small>受控生成 · 演示</small></div>
+  <div class="brand"><span class="mark">影</span>AI 视频制片 Agent <small>受控生成 · 演示</small></div>
   <div class="right">
-    <span class="badge" id="keyPill">LLM 未配置</span>
+    <span class="badge" id="keyPill">LLM 兜底 · 视频演示</span>
     <button class="btn sm" onclick="openSettings()">⚙ 设置</button>
   </div>
 </header>
 <nav class="tabs" id="nav"></nav>
 
 <main>
-  <h1 class="page-title">④ 生成</h1>
-  <p class="page-desc">按分镜编号逐条生成。合格的变绿、不合格的填意见重做、每条都能查历史。</p>
+  <div class="page-head">
+    <div class="eyebrow">Step 04 / Generation</div>
+    <h1 class="page-title">④ 生成</h1>
+    <p class="page-desc">左侧看进度，右侧逐条审核：合格变绿、不合格填意见重做、失败看原因；每条都能查提示词与历史并回滚。</p>
+  </div>
+  <div class="notice" id="modeNote" style="margin-bottom:16px"></div>
+
+  <!-- 审核弹窗：不合格时勾选具体问题 + 文字说明 -->
+  <div class="overlay" id="rejectOverlay">
+    <div class="panel" style="max-width:560px">
+      <h3>审核不通过 · <span id="rejectSid" class="mono"></span></h3>
+      <p class="desc">勾选具体哪里不对，再补充文字说明。这些意见会写进下一次生成的提示词，帮助模型修正。</p>
+      <div class="field">
+        <label>问题类型（可多选）</label>
+        <div class="issue-grid" id="issueGrid"></div>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label>补充说明</label>
+        <textarea id="rejectNote" style="min-height:88px" placeholder="例如：第 2 秒侧脸不像定板角色；运镜太快；产品 Logo 变形"></textarea>
+      </div>
+      <div class="row end" style="margin-top:14px">
+        <button class="btn" onclick="closeReject()">取消</button>
+        <button class="btn danger" onclick="confirmReject()">提交并标记不合格</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 视频放大预览 -->
+  <div class="overlay" id="videoOverlay">
+    <div class="video-modal">
+      <div class="row" style="margin:0 0 10px">
+        <b id="videoTitle" class="mono"></b><span class="spacer"></span>
+        <button class="btn sm ghost" onclick="closeVideo()">✕ 关闭</button>
+      </div>
+      <video id="bigVideo" controls autoplay playsinline style="width:100%;max-height:72vh;background:#000"></video>
+    </div>
+  </div>
 
   <div class="split">
     <section class="card side">
       <h2>进度</h2>
-      <p class="hint">关掉页面也不影响后端任务（接入后）。</p>
+      <p class="hint" id="progressHint">生成中…</p>
       <ul class="progress-list" id="progress"></ul>
       <div class="row" style="margin-top:14px">
         <button class="btn primary sm" id="startBtn">开始生成</button>
+        <button class="btn sm" id="retryBtn">重跑未完成</button>
         <button class="btn sm" id="qaBtn">送质检</button>
       </div>
-      <div class="placeholder" style="margin-top:12px">
-        真实生成未接入：按钮只推进状态机，不产生视频文件。
-      </div>
+      <div class="placeholder" id="modeBadge" style="margin-top:12px"></div>
     </section>
 
     <section class="card">
       <h2>片段列表</h2>
-      <p class="hint">第一列是分镜编号，与③分镜页一一对应。</p>
-      <table id="clipTable">
-        <thead>
-          <tr><th style="width:76px">编号</th><th style="width:64px">时长</th><th style="width:110px">状态</th>
-              <th style="width:64px">版本</th><th>操作</th></tr>
-        </thead>
-        <tbody></tbody>
-      </table>
+      <p class="hint">第一列是③分镜页的编号。每行末尾都有「历史」，可查看提示词、生成内容并回滚。</p>
+      <div class="table-wrap">
+        <table id="clipTable">
+          <thead>
+            <tr><th style="width:72px">编号</th><th style="width:92px">成品</th><th style="width:96px">状态</th>
+                <th style="width:56px">版本</th><th>结果 / 原因</th><th style="width:210px">操作</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="row end"><a class="btn ghost" href="/edit">下一步：剪辑 →</a></div>
     </section>
   </div>
 </main>
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=5"></script>
 <script>
 let S = null;
-const open = { history: new Set(), reject: null };
+const open = { history: new Set() };
+let pollTimer = null;
+let rejectSid = null;
 
-async function initPage(state) { S = state; render(); }
+const ISSUE_OPTIONS = [
+  "人物不一致", "画风不符", "运镜有问题", "时长不符",
+  "画面质量差", "动作不连贯", "产品/文字变形", "其他",
+];
+
+const STATUS_LABELS = {
+  pending: "待生成", running: "生成中", succeeded: "待审核",
+  approved: "合格", rejected: "不合格", failed: "生成失败",
+};
+
+async function initPage(state) {
+  S = state; render(); schedulePoll();
+  document.getElementById("rejectOverlay").addEventListener("click", (e) => {
+    if (e.target.id === "rejectOverlay") closeReject();
+  });
+  document.getElementById("videoOverlay").addEventListener("click", (e) => {
+    if (e.target.id === "videoOverlay") closeVideo();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeReject(); closeVideo(); }
+  });
+}
+
+function records(shotId) { return (S.clips && S.clips[shotId]) || []; }
+
+function activeRecord(shotId) {
+  const rid = S.active_clip && S.active_clip[shotId];
+  return records(shotId).find((r) => r.id === rid) || records(shotId).slice(-1)[0] || null;
+}
 
 function rowState(shotId) {
-  const r = (S.reviews || {})[shotId];
-  if (!r || !r.verdict || r.verdict === "pending") return "pending";
-  return r.verdict;
+  const rec = activeRecord(shotId);
+  return rec ? rec.status : "pending";
+}
+
+function pct(rec) {
+  if (!rec || rec.status !== "running") return 0;
+  const elapsed = Date.now() / 1000 - rec.started_at;
+  return Math.max(4, Math.min(96, Math.round(elapsed / rec.duration_sec * 100)));
 }
 
 function render() {
+  renderMode();
   renderProgress();
   renderTable();
-  renderStageButtons();
+  renderButtons();
+}
+
+function renderMode() {
+  const st = S.settings || {};
+  const mode = st.generate_mode || "demo";
+  const note = document.getElementById("modeNote");
+  const hint = document.getElementById("progressHint");
+  const badge = document.getElementById("modeBadge");
+  if (mode === "live") {
+    note.innerHTML = '<span class="badge ok">真实调用已启用</span> 使用设置中保存的 URL / Key / Model 提交视频任务；提交或轮询失败会自动回退占位帧并保留原因。';
+    hint.textContent = "真实生成需数分钟，页面每 2 秒轮询一次；失败会显示服务端原因。";
+    badge.textContent = "当前为真实视频服务模式（设置面板可切换为占位演示）";
+  } else {
+    note.innerHTML = '<span class="badge wait">占位演示模式</span> 未配置视频服务；在右上角「设置」填入 Base URL / API Key / Model 后，此处自动切换为真实调用。';
+    hint.textContent = "演示任务 2.5 秒完成；S06 首次会失败一次，用来展示失败原因与重跑。";
+    badge.textContent = "真实视频服务未接入：这里用占位帧模拟进度与成品，方便演示审核与溯源流程。";
+  }
 }
 
 function renderProgress() {
-  const items = S.plan.shots.map((s) => {
-    const st = rowState(s.shot_id);
-    const cls = st === "approved" ? "ok" : st === "rejected" ? "bad" : "run";
-    const label = st === "approved" ? "已通过" : st === "rejected" ? "需重做" : "待生成";
-    return `<li><span class="dot ${cls}"></span><span class="mono">${s.shot_id}</span>
-      <span class="muted">${label}</span></li>`;
+  const items = (S.plan.shots || []).map((s) => {
+    const rec = activeRecord(s.shot_id);
+    const st = rec ? rec.status : "pending";
+    const cls = st === "approved" ? "ok" : (st === "rejected" || st === "failed") ? "bad"
+      : st === "running" ? "run" : "";
+    const progress = st === "running"
+      ? `<span class="mini-bar"><i style="width:${pct(rec)}%"></i></span><span class="mono">${pct(rec)}%</span>`
+      : `<span class="muted">${STATUS_LABELS[st]}</span>`;
+    return `<li><span class="dot ${cls}"></span><span class="mono">${s.shot_id}</span>${progress}</li>`;
   }).join("");
   document.getElementById("progress").innerHTML = items;
 }
 
 function renderTable() {
   const rows = [];
-  for (const s of S.plan.shots) {
-    const st = rowState(s.shot_id);
-    const rec = (S.reviews || {})[s.shot_id];
-    const trClass = st === "approved" ? "approved" : st === "rejected" ? "rejected" : "";
-    const badge = st === "approved" ? '<span class="badge ok">合格</span>'
-      : st === "rejected" ? '<span class="badge bad">不合格</span>'
-      : '<span class="badge">待生成</span>';
-    const ver = rec && rec.history ? "v" + rec.history.length : "—";
-    rows.push(`<tr class="${trClass}">
-      <td class="mono"><b>${s.shot_id}</b></td>
-      <td class="num">${s.duration}s</td>
-      <td>${badge}${rec && rec.note ? `<div class="muted" style="margin-top:3px">${rec.note}</div>` : ""}</td>
-      <td class="num">${ver}</td>
-      <td>
-        <button class="btn sm" onclick="approve('${s.shot_id}')">合格</button>
-        <button class="btn sm danger" onclick="askReject('${s.shot_id}')">不合格</button>
-        <button class="btn sm ghost" onclick="toggleHistory('${s.shot_id}')">历史</button>
-      </td></tr>`);
+  for (const shot of S.plan.shots) {
+    const sid = shot.shot_id;
+    const st = rowState(sid);
+    const rec = activeRecord(sid);
+    const cls = ["approved", "rejected", "failed", "running"].includes(st) ? st : "";
+    const badgeCls = st === "approved" ? "ok" : (st === "rejected" || st === "failed") ? "bad"
+      : st === "running" ? "wait" : "";
+    const isVideo = rec && (rec.content_type === "video/mp4" || /\.(mp4|webm|m4v)(\?|$)/.test(rec.content || ""));
+    const thumb = rec && rec.content
+      ? `<div class="clip-cell">` + (isVideo
+          ? `<video class="thumb" src="${rec.content}" muted playsinline preload="metadata"></video>`
+          : `<img class="thumb" src="${rec.content}" alt="${sid}" />`)
+        + `<button class="btn sm ghost" onclick="openVideo('${sid}')" title="放大查看">⤢ 放大</button></div>`
+      : '<div class="thumb empty">—</div>';
+    const detail = rec && rec.reason
+      ? `<span style="color:var(--bad)">${esc(rec.reason)}</span>`
+      : rec && rec.progress_note
+        ? `<span class="muted">${esc(rec.progress_note)}</span>${rec.note ? " · " + esc(rec.note) : ""}`
+        : rec && rec.note ? esc(rec.note) : '<span class="muted">—</span>';
+    const disabled = st === "running" ? "disabled" : "";
+    rows.push(`<tr class="${cls}">
+      <td class="mono"><b>${sid}</b></td>
+      <td>${thumb}</td>
+      <td><span class="badge ${badgeCls}">${STATUS_LABELS[st]}</span></td>
+      <td class="num">${rec ? "v" + rec.attempt : "—"}</td>
+      <td>${detail}</td>
+      <td><div class="clip-actions">
+        <button class="btn sm" ${disabled} onclick="approve('${sid}')">合格</button>
+        <button class="btn sm danger" ${disabled} onclick="askReject('${sid}')">不合格</button>
+        <button class="btn sm" ${disabled} onclick="redo('${sid}')">重做</button>
+        <button class="btn sm ghost" onclick="downloadClip('${sid}')" ${rec && rec.content ? "" : "disabled"}>⬇ 下载</button>
+        <label class="btn sm ghost">⬆ 上传<input type="file" accept="video/mp4,video/webm,video/quicktime" data-upload="${sid}" hidden /></label>
+        <button class="btn sm ghost" onclick="toggleHistory('${sid}')">历史</button>
+      </div></td></tr>`);
 
-    if (open.reject === s.shot_id) {
-      rows.push(`<tr><td colspan="5" style="background:#fef7f7">
-        <div class="field" style="margin:0">
-          <label>需要修改的点（会作为重生成的结构化意见）</label>
-          <textarea id="note-${s.shot_id}" style="min-height:64px"
-            placeholder="例如：第 2 秒侧脸不像定板角色；运镜太快">${(rec && rec.note) || ""}</textarea>
-        </div>
-        <div class="row end" style="margin-top:8px">
-          <button class="btn sm" onclick="cancelReject()">取消</button>
-          <button class="btn sm danger" onclick="confirmReject('${s.shot_id}')">提交并要求重做</button>
-        </div></td></tr>`);
-    }
-
-    if (open.history.has(s.shot_id)) {
-      const hist = (rec && rec.history) || [];
-      rows.push(`<tr><td colspan="5" style="background:#fbfcfe">
-        <div class="muted" style="margin-bottom:6px">提示词（溯源用，真实版本应记录生成时实际 prompt 与 seed）</div>
-        <div class="mono" style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
-          ${(rec && rec.prompt) || "尚无生成记录"}
-        </div>
-        <div class="muted" style="margin-bottom:6px">操作历史</div>
-        ${hist.length ? `<table><thead><tr><th>时间</th><th>结果</th><th>意见</th></tr></thead><tbody>
-          ${hist.map((h) => `<tr><td class="mono muted">${(h.at || "").replace("T", " ")}</td>
-            <td>${h.verdict === "approved" ? "合格" : h.verdict === "rejected" ? "不合格" : h.verdict}</td>
-            <td class="muted">${h.note || "—"}</td></tr>`).join("")}
-        </tbody></table>` : '<div class="muted">—</div>'}
-      </td></tr>`);
+    if (open.history.has(sid)) {
+      const list = records(sid).slice().reverse();
+      const body = list.length ? list.map((r) => `
+        <div class="version">
+          <div class="row" style="margin:0 0 6px">
+            <span class="mono"><b>${esc(r.id)}</b></span>
+            <span class="badge ${r.status === "approved" ? "ok" : r.status === "rejected" || r.status === "failed" ? "bad" : ""}">${STATUS_LABELS[r.status]}</span>
+            <span class="muted">${esc(r.created_at)}</span>
+            <span class="spacer"></span>
+            ${r.status !== "running" ? `<button class="btn sm ghost" onclick="rollback('${sid}','${esc(r.id)}')">回滚到此版本</button>` : ""}
+          </div>
+          <div class="version-body">
+            ${(r.content_type === "video/mp4" || r.content_type === "video/webm" || /\.(mp4|webm|m4v)(\?|$)/.test(r.content || ""))
+              ? `<video class="thumb" src="${r.content}" muted playsinline preload="metadata"></video>`
+              : `<img class="thumb" src="${r.content}" alt="${sid}" />`}
+            <div>
+              <div class="muted">提示词</div>
+              <div class="prompt">${esc(r.prompt)}</div>
+              ${r.reason ? `<div class="muted" style="color:var(--bad);margin-top:6px">失败原因：${esc(r.reason)}</div>` : ""}
+              ${r.issues && r.issues.length ? `<div class="muted" style="margin-top:6px;color:var(--bad)">问题：${r.issues.map(esc).join(" · ")}</div>` : ""}
+              ${r.detail ? `<div class="muted" style="margin-top:6px">说明：${esc(r.detail)}</div>` : (r.note ? `<div class="muted" style="margin-top:6px">审核意见：${esc(r.note)}</div>` : "")}
+            </div>
+          </div>
+        </div>`).join("") : '<div class="muted">尚无生成记录</div>';
+      rows.push(`<tr class="expand"><td colspan="6"><div class="history">${body}</div></td></tr>`);
     }
   }
   document.querySelector("#clipTable tbody").innerHTML = rows.join("");
+  document.querySelectorAll("input[data-upload]").forEach((input) => {
+    input.onchange = () => { if (input.files[0]) uploadClip(input.dataset.upload, input.files[0]); };
+  });
 }
 
-function renderStageButtons() {
+function renderButtons() {
   const stage = S.stage;
+  const allIds = (S.plan.shots || []).map((s) => s.shot_id);
+  const canGenerate = ["board_locked", "generating", "qa", "repairing", "compositing"].includes(stage);
   const startBtn = document.getElementById("startBtn");
-  startBtn.disabled = stage !== "board_locked";
-  startBtn.title = startBtn.disabled ? "需先完成分镜定板" : "";
+  startBtn.disabled = !canGenerate || !allIds.length;
+  startBtn.textContent = stage === "board_locked" ? "开始生成" : "生成全部镜头";
+  document.getElementById("retryBtn").disabled = startBtn.disabled;
 
-  const qaBtn = document.getElementById("qaBtn");
   const qaMap = {
     generating: { ev: "qa", label: "送质检" },
     qa: { ev: "qa_pass", label: "质检通过 → 合成" },
@@ -144,46 +256,132 @@ function renderStageButtons() {
     compositing: { ev: "compose_done", label: "合成完成" },
   };
   const conf = qaMap[stage];
+  const qaBtn = document.getElementById("qaBtn");
   qaBtn.disabled = !conf;
-  qaBtn.textContent = conf ? conf.label : "推进生成";
+  qaBtn.textContent = conf ? conf.label : "推进流程";
   qaBtn.onclick = conf ? () => fire(conf.ev) : null;
 }
 
+async function refresh() {
+  try { S = await api("/api/state"); render(); schedulePoll(); }
+  catch (e) { toast(e.message); }
+}
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  const running = Object.values(S.clips || {}).some((list) =>
+    list.some((r) => r.status === "running"));
+  if (running) pollTimer = setTimeout(refresh, 800);
+}
+
 async function fire(ev) {
+  try { S = await api("/api/event", { event: ev }); render(); toast("阶段推进：" + S.stage_label, "ok"); }
+  catch (e) { toast(e.message); }
+}
+
+async function runIds(ids) {
+  if (!ids.length) { toast("没有需要生成的镜头"); return; }
+  try { S = await api("/api/generate/run", { shot_ids: ids }); render(); schedulePoll(); toast("已启动 " + ids.length + " 条生成", "ok"); }
+  catch (e) { toast(e.message); }
+}
+
+function startAll() {
+  runIds((S.plan.shots || []).map((s) => s.shot_id));
+}
+function retryPending() {
+  const ids = (S.plan.shots || []).map((s) => s.shot_id).filter((sid) => {
+    const st = rowState(sid);
+    return st === "pending" || st === "failed" || st === "rejected";
+  });
+  runIds(ids);
+}
+function redo(sid) { runIds([sid]); }
+
+async function approve(sid) {
+  try { S = await api("/api/review", { shot_id: sid, verdict: "approved", note: "" }); render(); toast(sid + " 已判定合格", "ok"); }
+  catch (e) { toast(e.message); }
+}
+
+/* ---------- 不合格：结构化审核弹窗 ---------- */
+function askReject(sid) {
+  rejectSid = sid;
+  document.getElementById("rejectSid").textContent = sid;
+  document.getElementById("issueGrid").innerHTML = ISSUE_OPTIONS.map((opt) =>
+    `<label><input type="checkbox" value="${opt}" /> ${opt}</label>`).join("");
+  const rec = activeRecord(sid);
+  document.getElementById("rejectNote").value = (rec && rec.detail) || "";
+  document.getElementById("rejectOverlay").classList.add("show");
+}
+function closeReject() {
+  rejectSid = null;
+  document.getElementById("rejectOverlay").classList.remove("show");
+}
+async function confirmReject() {
+  if (!rejectSid) return;
+  const issues = Array.from(document.querySelectorAll("#issueGrid input:checked")).map((i) => i.value);
+  const note = document.getElementById("rejectNote").value.trim();
+  if (!issues.length && !note) { toast("请至少勾选一个问题或填写说明"); return; }
   try {
-    S = await api("/api/event", { event: ev });
-    render();
-    toast("阶段推进：" + S.stage_label, "ok");
+    S = await api("/api/review", { shot_id: rejectSid, verdict: "rejected", issues, note });
+    closeReject(); render(); toast("已记录问题，可点「重做」重新生成 " + rejectSid, "ok");
   } catch (e) { toast(e.message); }
 }
 
-async function approve(shotId) {
+/* ---------- 视频放大预览 ---------- */
+function openVideo(sid) {
+  const rec = activeRecord(sid);
+  if (!rec || !rec.content) { toast("该片段暂无成品"); return; }
+  const isVideo = rec.content_type === "video/mp4" || /\.(mp4|webm|m4v)(\?|$)/.test(rec.content);
+  if (!isVideo) { toast("当前版本是图片占位，放大功能用于视频"); return; }
+  document.getElementById("videoTitle").textContent = sid + " · v" + rec.attempt + " · " + STATUS_LABELS[rec.status];
+  const v = document.getElementById("bigVideo");
+  v.src = rec.content; v.load();
+  document.getElementById("videoOverlay").classList.add("show");
+}
+function closeVideo() {
+  const v = document.getElementById("bigVideo");
+  v.pause(); v.src = "";
+  document.getElementById("videoOverlay").classList.remove("show");
+}
+
+/* ---------- 下载成品 ---------- */
+function downloadClip(sid) {
+  const rec = activeRecord(sid);
+  if (!rec || !rec.content) { toast("该片段暂无成品"); return; }
+  const a = document.createElement("a");
+  a.href = rec.content;
+  a.download = `${sid}_v${rec.attempt}${rec.content_type === "video/webm" ? ".webm" : ".mp4"}`;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- 上传自制片段 ---------- */
+async function uploadClip(sid, file) {
+  if (file.size > 50 * 1024 * 1024) { toast("视频不能超过 50MB"); return; }
+  toast("上传中…");
+  const form = new FormData();
+  form.append("file", file);
   try {
-    S = await api("/api/review", { shot_id: shotId, verdict: "approved", note: "" });
-    open.reject = null;
-    render();
+    const res = await fetch(`/api/clip/upload?shot_id=${encodeURIComponent(sid)}`, { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "上传失败 " + res.status);
+    S = data; render(); toast(sid + " 已上传，作为新版本等待审核", "ok");
   } catch (e) { toast(e.message); }
 }
 
-function askReject(shotId) { open.reject = shotId; render(); }
-function cancelReject() { open.reject = null; render(); }
-
-async function confirmReject(shotId) {
-  const note = (document.getElementById("note-" + shotId) || {}).value || "";
-  if (!note.trim()) { toast("请填写需要修改的点"); return; }
-  try {
-    S = await api("/api/review", { shot_id: shotId, verdict: "rejected", note });
-    open.reject = null;
-    render();
-    toast("已记录，可重做 " + shotId, "ok");
-  } catch (e) { toast(e.message); }
-}
-
-function toggleHistory(shotId) {
-  if (open.history.has(shotId)) open.history.delete(shotId);
-  else open.history.add(shotId);
+function toggleHistory(sid) {
+  if (open.history.has(sid)) open.history.delete(sid); else open.history.add(sid);
   render();
 }
+
+async function rollback(sid, clipId) {
+  try {
+    S = await api("/api/generate/rollback", { shot_id: sid, clip_id: clipId });
+    render(); toast("已回滚到 " + clipId, "ok");
+  } catch (e) { toast(e.message); }
+}
+
+document.getElementById("startBtn").onclick = startAll;
+document.getElementById("retryBtn").onclick = retryPending;
 </script>
 </body>
 </html>

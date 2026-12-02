@@ -87,5 +87,22 @@ class TestIssueRendering(unittest.TestCase):
         self.assertTrue(any("S01" in str(issue) for issue in issues))
 
 
+class TestDataIntegrity(unittest.TestCase):
+    def test_duplicate_shot_id_is_rejected(self):
+        plan = make_plan()
+        object.__setattr__(plan.shots[1], "shot_id", plan.shots[0].shot_id)
+        self.assertIn("duplicate_shot_id", codes(plan))
+
+    def test_unknown_shot_size_is_rejected(self):
+        plan = make_plan()
+        object.__setattr__(plan.shots[0], "shot_size", "huge")
+        self.assertIn("shot_size", codes(plan))
+
+    def test_missing_scene_is_rejected(self):
+        plan = make_plan()
+        object.__setattr__(plan.shots[0], "scene_id", "sc_unknown")
+        self.assertIn("scene_missing", codes(plan))
+
+
 if __name__ == "__main__":
     unittest.main()

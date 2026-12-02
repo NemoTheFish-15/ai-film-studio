@@ -2,37 +2,63 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>① 剧本 · AI 视频制片 Agent</title>
-<link rel="stylesheet" href="/static/app.css" />
+<title>① 创作控制台 · AI 视频制片 Agent</title>
+<link rel="stylesheet" href="/static/app.css?v=5" />
 </head>
 <body>
 <header class="top">
-  <div class="brand">AI 视频制片 Agent <small>受控生成 · 演示</small></div>
+  <div class="brand"><span class="mark">影</span>AI 视频制片 Agent <small>受控生成 · 演示</small></div>
   <div class="right">
-    <span class="badge" id="keyPill">LLM 未配置</span>
+    <span class="badge" id="keyPill">LLM 兜底 · 视频演示</span>
     <button class="btn sm" onclick="openSettings()">⚙ 设置</button>
   </div>
 </header>
 <nav class="tabs" id="nav"></nav>
 
 <main>
-  <h1 class="page-title">① 剧本</h1>
-  <p class="page-desc">粘贴或上传剧本，系统解析出场次与镜头清单。解析结果只做参考，定板前都可以改。</p>
+  <div class="hero">
+    <div class="eyebrow">AI FILM STUDIO / 创作控制台</div>
+    <h1>从一段想法，到一条成片</h1>
+    <p>先选制作模式与画风，再输入剧本或产品信息。系统在流程层区分任务类型，不让 AI 猜意图；每一步都能定板、审核与回滚。</p>
+    <div class="chips">
+      <span class="chip">剧本制片</span><span class="chip">产品宣传片</span>
+      <span class="chip">画风统一</span><span class="chip">分段可溯源</span>
+    </div>
+  </div>
 
   <section class="card">
-    <h2>剧本输入</h2>
-    <p class="hint">直接粘贴，或把文件拖到下面的区域。支持 .txt / .md / .docx / .pdf，单文件 ≤ 5MB。</p>
+    <h2><span class="step-tag">01</span> 选择制作模式</h2>
+    <p class="hint">模式由你决定，系统按对应流程处理，结果稳定可复现。</p>
+    <div class="mode-switch" id="modeSwitch">
+      <button class="mode-option active" type="button" data-mode="script">
+        <div class="mo-head"><span class="mo-icon">剧</span><span class="mo-title">剧本制片</span></div>
+        <div class="mo-desc">粘贴或上传剧本文本 / 文档，解析出场次与镜头清单。适合故事短片、剧情演示。</div>
+      </button>
+      <button class="mode-option" type="button" data-mode="promo">
+        <div class="mo-head"><span class="mo-icon">品</span><span class="mo-title">产品宣传片</span></div>
+        <div class="mo-desc">填写产品名、标语、卖点与受众，系统按固定模板生成 8 镜 / 32 秒分镜，全程不调用 AI。</div>
+      </button>
+    </div>
+  </section>
 
+  <section class="card">
+    <h2><span class="step-tag">02</span> 确定画面风格</h2>
+    <p class="hint">画风会写进每条镜头的提示词，人物与场景保持一致；后续可在人物形象页上传参考图补充。</p>
+    <div class="style-grid" id="styleGrid"></div>
+  </section>
+
+  <section class="card" id="scriptPanel">
+    <h2><span class="step-tag">03</span> 剧本输入</h2>
+    <p class="hint">直接粘贴，或把文件拖到下面的区域。支持 .txt / .md / .docx / .pdf，单文件 ≤ 5MB。</p>
     <div class="dropzone" id="drop">
-      <div class="dz-icon">⬆</div>
+      <div class="dz-icon">↑</div>
       <div><b>拖拽文件到这里</b>，或<span class="dz-link" id="pick">点击选择文件</span></div>
-      <div class="muted" style="margin-top:4px">文本 / Markdown / Word / PDF</div>
+      <div class="muted" style="margin-top:5px">文本 / Markdown / Word / PDF</div>
       <input type="file" id="fileInput" accept=".txt,.md,.markdown,.docx,.pdf" hidden />
     </div>
-
-    <textarea id="scriptBox" placeholder="也可以直接把剧本粘贴到这里…" style="margin-top:12px"></textarea>
+    <textarea id="scriptBox" placeholder="也可以直接把剧本粘贴到这里…" style="margin-top:14px;min-height:140px"></textarea>
     <div class="row">
-      <label class="muted" style="display:flex;align-items:center;gap:6px">
+      <label class="muted" style="display:flex;align-items:center;gap:7px">
         <input type="checkbox" id="useLlm" checked /> 使用 LLM 解析（未配置则走规则兜底）
       </label>
       <span class="spacer"></span>
@@ -44,21 +70,77 @@
     </div>
   </section>
 
-  <section class="card">
-    <h2>解析结果</h2>
-    <p class="hint">这一步只产出「场次 + 镜头清单」，还不涉及任何生成费用。</p>
-    <div id="summary" class="muted">尚未解析</div>
-    <div class="row end">
-      <a class="btn" id="nextBtn" href="/cast">下一步：人物形象 →</a>
+  <section class="card" id="promoPanel" hidden>
+    <h2><span class="step-tag">03</span> 产品信息</h2>
+    <p class="hint">结构化下单：表单字段直接决定分镜内容，不经过自然语言意图识别。</p>
+    <div class="form-grid">
+      <div class="field">
+        <label>产品名称</label>
+        <input type="text" id="pName" placeholder="例如：晨光台灯" />
+      </div>
+      <div class="field">
+        <label>宣传标语</label>
+        <input type="text" id="pTagline" placeholder="例如：把夜晚调成喜欢的颜色" />
+      </div>
+      <div class="field wide">
+        <label>核心卖点（用逗号分隔，最多 4 个）</label>
+        <input type="text" id="pFeatures" placeholder="无级调光，护眼光型，无线充电" />
+      </div>
+      <div class="field">
+        <label>目标受众</label>
+        <input type="text" id="pAudience" placeholder="例如：夜间阅读的人" />
+      </div>
+      <div class="field">
+        <label>画幅</label>
+        <select id="pAspect">
+          <option value="9:16">9:16 · 竖屏</option>
+          <option value="16:9">16:9 · 横屏</option>
+          <option value="1:1">1:1 · 方图</option>
+        </select>
+      </div>
     </div>
+    <div class="notice gold" style="margin-top:16px">
+      宣传片走固定分镜模板：8 个镜头 × 4 秒 = 32 秒。系统层面与剧本模式分开下单，同一份表单永远得到同一份分镜。
+    </div>
+    <div class="row">
+      <button class="btn primary" id="promoBtn">生成宣传片分镜</button>
+      <span class="muted" id="promoMeta"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step-tag">04</span> 生成结果</h2>
+    <p class="hint">这一步只产出「场次 + 镜头清单」，还不涉及任何生成费用。</p>
+    <div id="summary" class="muted">尚未生成</div>
+    <div class="row end"><a class="btn primary" id="nextBtn" href="/cast">下一步：人物形象 →</a></div>
   </section>
 </main>
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=5"></script>
 <script>
 const DROP = { el: null, input: null, box: null };
+let MODE = "script";
+let STYLE = "live_action";
+
+const STYLE_DESC = {
+  live_action: "真人实拍质感，自然光影",
+  cinematic: "电影级布光与调色",
+  animation_2d: "扁平插画，色彩明快",
+  animation_3d: "3D 渲染，柔和材质",
+};
+const STYLE_FALLBACK = [
+  { key: "live_action", label: "真人实拍" },
+  { key: "cinematic", label: "电影质感" },
+  { key: "animation_2d", label: "二维动画" },
+  { key: "animation_3d", label: "3D 动画" },
+];
 
 async function initPage(state) {
+  MODE = state.project_type === "promo" ? "promo" : "script";
+  STYLE = state.visual_style || "live_action";
+  renderStyles(state.visual_styles || []);
+  applyMode(MODE);
+
   DROP.el = document.getElementById("drop");
   DROP.input = document.getElementById("fileInput");
   DROP.box = document.getElementById("scriptBox");
@@ -67,7 +149,6 @@ async function initPage(state) {
   document.getElementById("pick").onclick = (e) => { e.stopPropagation(); DROP.input.click(); };
   DROP.el.onclick = () => DROP.input.click();
   DROP.input.onchange = () => { if (DROP.input.files[0]) handleFile(DROP.input.files[0]); };
-
   ["dragenter", "dragover"].forEach((ev) =>
     DROP.el.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); DROP.el.classList.add("over"); }));
   ["dragleave", "dragend", "drop"].forEach((ev) =>
@@ -77,8 +158,47 @@ async function initPage(state) {
     if (file) handleFile(file);
   });
 
-  renderSummary(state);
+  document.querySelectorAll("[data-mode]").forEach((btn) => {
+    btn.onclick = () => applyMode(btn.dataset.mode);
+  });
   document.getElementById("parseBtn").onclick = doParse;
+  document.getElementById("promoBtn").onclick = doPromo;
+
+  if (state.promo_spec) {
+    const p = state.promo_spec;
+    document.getElementById("pName").value = p.product_name || "";
+    document.getElementById("pTagline").value = p.tagline || "";
+    document.getElementById("pFeatures").value = (p.features || []).join("，");
+    document.getElementById("pAudience").value = p.audience || "";
+    document.getElementById("pAspect").value = p.aspect || "9:16";
+  }
+  renderSummary(state);
+}
+
+function renderStyles(options) {
+  const host = document.getElementById("styleGrid");
+  const list = options.length ? options : STYLE_FALLBACK;
+  host.innerHTML = list.map((o) => `
+    <label class="style-card ${o.key === STYLE ? "active" : ""}" data-style="${esc(o.key)}">
+      <input type="radio" name="visualStyle" value="${esc(o.key)}" ${o.key === STYLE ? "checked" : ""} />
+      <div class="sc-name">${esc(o.label)}</div>
+      <div class="sc-desc">${STYLE_DESC[o.key] || ""}</div>
+    </label>`).join("");
+  host.querySelectorAll("input[name=visualStyle]").forEach((input) => {
+    input.onchange = () => {
+      STYLE = input.value;
+      host.querySelectorAll(".style-card").forEach((card) =>
+        card.classList.toggle("active", card.dataset.style === STYLE));
+    };
+  });
+}
+
+function applyMode(mode) {
+  MODE = mode;
+  document.querySelectorAll("[data-mode]").forEach((btn) =>
+    btn.classList.toggle("active", btn.dataset.mode === mode));
+  document.getElementById("scriptPanel").hidden = mode !== "script";
+  document.getElementById("promoPanel").hidden = mode !== "promo";
 }
 
 function setFileMeta(name, chars) {
@@ -110,18 +230,32 @@ async function handleFile(file) {
 function renderSummary(state) {
   const el = document.getElementById("summary");
   const meta = state.plan_meta;
-  if (!meta) { el.textContent = "尚未解析"; return; }
-  const src = meta.source === "llm" ? "LLM 解析" : "规则兜底";
+  if (!meta) { el.textContent = "尚未生成"; return; }
+  const src = meta.source === "promo_template" ? "宣传片模板"
+    : meta.source === "llm" ? "LLM 解析" : "规则兜底";
   el.innerHTML = `
     <div class="row" style="gap:22px;margin-top:0">
       <span>来源 <b>${src}</b></span>
       <span>耗时 <b>${meta.elapsed_ms} ms</b></span>
       <span>镜头 <b>${meta.shot_count}</b> 个</span>
+      <span>角色 <b>${meta.character_count || 1}</b> 个</span>
       <span>总时长 <b>${meta.total_duration}</b> 秒</span>
       <span>校验 <b style="color:${state.issues.length ? "var(--bad)" : "var(--ok)"}">
         ${state.issues.length ? state.issues.length + " 项问题" : "通过"}</b></span>
     </div>
-    ${meta.note ? `<div class="muted" style="margin-top:6px">${meta.note}</div>` : ""}`;
+    ${meta.note ? `<div class="muted" style="margin-top:7px">${esc(meta.note)}</div>` : ""}`;
+}
+
+async function advanceToCasting(state) {
+  for (const ev of ["submit", "plan_ready", "casting_ready"]) {
+    if (state.events.some((e) => e.event === ev)) {
+      state = await api("/api/event", { event: ev });
+    }
+  }
+  window.STATE = state;
+  renderSummary(state);
+  renderNav(await api("/api/nav"));
+  return state;
 }
 
 async function doParse() {
@@ -131,18 +265,36 @@ async function doParse() {
     let state = await api("/api/plan", {
       script: DROP.box.value,
       use_llm: document.getElementById("useLlm").checked,
+      visual_style: STYLE,
+      fresh_project: true,
     });
-    for (const ev of ["submit", "plan_ready", "casting_ready"]) {
-      if (state.events.some((e) => e.event === ev)) {
-        state = await api("/api/event", { event: ev });
-      }
-    }
-    window.STATE = state;
-    renderSummary(state);
-    renderNav(await api("/api/nav"));
+    state = await advanceToCasting(state);
+    document.getElementById("parseMeta").textContent = `已生成 ${state.plan.shot_count} 个镜头`;
     toast("解析完成，共 " + state.plan.shot_count + " 个镜头", "ok");
   } catch (e) { toast(e.message); }
   finally { btn.disabled = false; btn.textContent = "解析并生成分镜"; }
+}
+
+async function doPromo() {
+  const btn = document.getElementById("promoBtn");
+  btn.disabled = true; btn.textContent = "生成中…";
+  try {
+    const product_name = document.getElementById("pName").value.trim();
+    if (!product_name) { toast("请先填写产品名称"); return; }
+    let state = await api("/api/promo/plan", {
+      product_name,
+      tagline: document.getElementById("pTagline").value.trim(),
+      features: document.getElementById("pFeatures").value.trim(),
+      audience: document.getElementById("pAudience").value.trim(),
+      aspect: document.getElementById("pAspect").value,
+      visual_style: STYLE,
+      fresh_project: true,
+    });
+    state = await advanceToCasting(state);
+    document.getElementById("promoMeta").textContent = "模板生成完成";
+    toast("已按模板生成 " + state.plan.shot_count + " 个镜头", "ok");
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; btn.textContent = "生成宣传片分镜"; }
 }
 </script>
 </body>

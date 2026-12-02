@@ -22,8 +22,11 @@ ALLOWED_FIELDS = (
     "video_base_url",
     "video_api_key",
     "video_model",
+    "image_base_url",
+    "image_api_key",
+    "image_model",
 )
-SECRET_FIELDS = ("llm_api_key", "video_api_key")
+SECRET_FIELDS = ("llm_api_key", "video_api_key", "image_api_key")
 
 
 @dataclass
@@ -36,6 +39,9 @@ class ProviderConfig:
     video_base_url: str = ""
     video_api_key: str = ""
     video_model: str = ""
+    image_base_url: str = ""
+    image_api_key: str = ""
+    image_model: str = ""
 
     @property
     def llm_ready(self) -> bool:
@@ -44,6 +50,10 @@ class ProviderConfig:
     @property
     def video_ready(self) -> bool:
         return bool(self.video_api_key and self.video_base_url)
+
+    @property
+    def image_ready(self) -> bool:
+        return bool(self.image_api_key and self.image_base_url)
 
     def masked(self) -> dict:
         """给前端看的版本：密钥只留后 4 位。"""
@@ -67,7 +77,6 @@ class SettingsStore:
         self._lock = threading.RLock()
         self._loaded = False
 
-    # ---------- 读 ----------
     @property
     def config(self) -> ProviderConfig:
         """内存快照（不读盘、不加锁，调用方只读）。"""
@@ -92,7 +101,6 @@ class SettingsStore:
                     self._config = ProviderConfig()
             return self._config
 
-    # ---------- 写 ----------
     def update(self, payload: dict) -> ProviderConfig:
         """局部更新。掩码值会被忽略，避免把 `****abcd` 当成真 Key 写回去。"""
         with self._lock:
@@ -133,7 +141,6 @@ class SettingsStore:
                     pass
             return self._config
 
-    # ---------- 内部 ----------
     @staticmethod
     def _build(raw: dict) -> ProviderConfig:
         valid = {f.name for f in fields(ProviderConfig)}

@@ -12,6 +12,7 @@ from app.domain import CameraMove  # noqa: E402
 from app.planning import (  # noqa: E402
     DEFAULT_SCRIPT,
     _coerce_plan,
+    extract_characters,
     fallback_plan,
     plan_from_script,
 )
@@ -97,6 +98,39 @@ class TestPlanFromScript(unittest.TestCase):
         result = plan_from_script("一段剧本。", cfg, timeout=1.0)
         self.assertEqual(result.source, "fallback")
         self.assertLess(result.elapsed_ms, 8000)
+
+
+class TestCharacterDraft(unittest.TestCase):
+    def test_extract_from_script_with_explicit_role(self):
+        chars = extract_characters("角色：林。她转身走向书架。")
+        self.assertEqual(chars[0]["name"], "林")
+        self.assertEqual(chars[0]["character_id"], "c1")
+
+    def test_fallback_always_has_a_character(self):
+        self.assertTrue(extract_characters(""))
+
+
+class TestVersionBinding(unittest.TestCase):
+    def test_fallback_binds_current_version(self):
+        plan = fallback_plan(DEFAULT_SCRIPT, character_id="c1", character_version=2)
+        refs = [ref for shot in plan.shots for ref in shot.characters]
+        self.assertTrue(refs)
+        self.assertTrue(all(ref.version == 2 for ref in refs))
+
+    def test_coerce_binds_locked_version(self):
+        data = {"scenes": [{"shots": [
+            {"shot_id": "S01", "action": "测试", "character_id": "c1"},
+        ]}]}
+        plan = _coerce_plan(
+            data, budget_cny=100.0, allowed_ids=("c1",), locked_versions={"c1": 3}
+        )
+        self.assertEqual(plan.shots[0].characters[0].version, 3)
+
+    def test_plan_from_script_binds_locked_version(self):
+        result = plan_from_script(DEFAULT_SCRIPT, ProviderConfig(), locked_versions={"c1": 2})
+        refs = [ref for shot in result.plan.shots for ref in shot.characters]
+        self.assertTrue(all(ref.version == 2 for ref in refs))
+        self.assertEqual(result.characters[0]["version"], 2)
 
 
 if __name__ == "__main__":

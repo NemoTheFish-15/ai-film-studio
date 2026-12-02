@@ -23,5 +23,7 @@ tests/.tmp/
 *.db
 *.sqlite
 *.mp4
+web/static/clips/
+web/static/characters/
 *.png
 *.jpg

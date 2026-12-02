@@ -131,6 +131,10 @@
 </header>
 
 <main>
+  <div style="background:#eaf0f6;border:1px solid #d2dfeb;color:#17324d;border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:13px">
+    这是旧版单页演示。推荐使用 <a href="/script" style="color:#17324d;font-weight:600;text-decoration:underline">新版创作控制台 →</a>（支持模式选择与画风设定）。
+  </div>
+
   <!-- 剧本输入 -->
   <section class="card">
     <h2>剧本 → 分镜计划</h2>
@@ -220,14 +224,14 @@
     </div>
 
     <div class="group">
-      <div class="group-title">视频生成（预留）</div>
+      <div class="group-title">视频生成（填好后自动启用真实调用）</div>
       <div class="field">
         <label>Base URL</label>
-        <input id="videoBase" placeholder="填入后用于生成链路" />
+        <input id="videoBase" placeholder="如 https://api.example.com/v1（异步视频接口）" />
       </div>
       <div class="field">
         <label>API Key</label>
-        <input id="videoKey" type="password" placeholder="未接入时留空" autocomplete="off" />
+        <input id="videoKey" type="password" placeholder="未接入时留空（只存本机）" autocomplete="off" />
       </div>
       <div class="field">
         <label>模型</label>

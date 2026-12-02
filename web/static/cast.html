@@ -3,50 +3,52 @@
 <head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>② 人物形象 · AI 视频制片 Agent</title>
-<link rel="stylesheet" href="/static/app.css" />
+<link rel="stylesheet" href="/static/app.css?v=5" />
 </head>
 <body>
 <header class="top">
-  <div class="brand">AI 视频制片 Agent <small>受控生成 · 演示</small></div>
+  <div class="brand"><span class="mark">影</span>AI 视频制片 Agent <small>受控生成 · 演示</small></div>
   <div class="right">
-    <span class="badge" id="keyPill">LLM 未配置</span>
+    <span class="badge" id="keyPill">LLM 兜底 · 视频演示</span>
     <button class="btn sm" onclick="openSettings()">⚙ 设置</button>
   </div>
 </header>
 <nav class="tabs" id="nav"></nav>
 
 <main>
-  <h1 class="page-title">② 人物形象</h1>
-  <p class="page-desc">角色是"资产"：有版本、可复用。定板之后版本冻结，下游镜头只引用版本号。</p>
+  <div class="page-head">
+    <div class="eyebrow">Step 02 / Character</div>
+    <h1 class="page-title">② 人物形象</h1>
+    <p class="page-desc">主体是独立资产：先生成形象草案，再定三视图；三视图可整体替换，也可逐张上传自己的定妆图。</p>
+  </div>
+
+  <section class="card">
+    <h2>主体与画风</h2>
+    <p class="hint">画风在第一步已确定，下面所有视图与镜头都沿用这一设定。</p>
+    <div class="notice" id="styleNote">—</div>
+    <div class="field" style="margin-top:10px">
+      <label>三视图来源</label>
+      <select id="viewSource">
+        <option value="image">按画风生成真实图片（图片模型）</option>
+        <option value="placeholder">本地占位图（不花钱，用于跑通流程）</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>角色</h2>
+    <div class="row" style="margin-top:0" id="charTabs"></div>
+    <div class="row">
+      <button class="btn sm" id="regenBtn">↻ 按输入重新生成主体</button>
+      <button class="btn sm primary" id="genViewsBtn">生成三视图</button>
+      <span class="muted" id="genHint">选择「按画风生成」将调用图片模型，按当前画风出图。</span>
+    </div>
+  </section>
 
   <section class="card">
     <h2>三视图</h2>
-    <p class="hint">工程上建议先定正视图，再用它作参考图生成侧视图 / 背视图——一次出三张，细节容易漂。</p>
-    <div class="views" id="views">
-      <div class="view">
-        <div class="cap"><span>正视图</span><span class="badge info">基准</span></div>
-        <div class="box">未生成</div>
-        <div style="padding:8px 12px"><button class="btn sm" disabled title="生成链路未接入">重新生成</button></div>
-      </div>
-      <div class="view">
-        <div class="cap"><span>侧视图</span><span class="badge">由正视图派生</span></div>
-        <div class="box">未生成</div>
-        <div style="padding:8px 12px"><button class="btn sm" disabled>重新生成</button></div>
-      </div>
-      <div class="view">
-        <div class="cap"><span>背视图</span><span class="badge">由正视图派生</span></div>
-        <div class="box">未生成</div>
-        <div style="padding:8px 12px"><button class="btn sm" disabled>重新生成</button></div>
-      </div>
-    </div>
-    <div class="row">
-      <input type="file" id="upload" accept="image/*" style="max-width:300px" disabled
-             title="上传替换：接入素材服务后启用" />
-      <span class="muted">支持上传自己的定妆图替换（接入后启用）；上传需校验分辨率、背景与朝向</span>
-    </div>
-    <div class="placeholder" style="margin-top:12px">
-      三视图生成尚未接入模型。当前页面用于确认版式与流转：形象定板 → 才能进入分镜。
-    </div>
+    <p class="hint">正视图为基准，侧视 / 背视由它派生。定板后版本冻结，下游镜头只引用版本号。</p>
+    <div class="views" id="views"></div>
   </section>
 
   <section class="card">
@@ -58,29 +60,228 @@
   </section>
 </main>
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=5"></script>
 <script>
+let S = null;
+let currentCid = null;
+
+const VIEW_LABELS = { front: "正视图", side: "侧视图", back: "背视图" };
+const VIEW_BADGES = { front: "基准", side: "由正视图派生", back: "由正视图派生" };
+
 async function initPage(state) {
-  renderChars(state);
-  const atGate = state.stage === "awaiting_casting_lock";
-  const btn = document.getElementById("lockBtn");
-  btn.disabled = !atGate;
-  btn.title = atGate ? "" : "需先完成剧本解析";
-  btn.onclick = lockCasting;
+  S = state;
+  currentCid = (state.characters || [])[0]?.character_id || null;
+  const isPromo = state.project_type === "promo";
+  const imageReady = state.settings && state.settings.image_ready;
+  document.getElementById("styleNote").innerHTML =
+    `当前项目：<b>${isPromo ? "产品宣传片" : "剧本制片"}</b>　画风：<b>${esc(state.visual_style_label || "—")}</b>`
+    + (imageReady
+        ? `　·　图片模型已配置（${esc(state.settings.image_model || "默认模型")}），三视图将按此画风生成`
+        : "　·　图片模型未配置：请在「设置」里填写，或选占位图跑通流程");
+  const source = document.getElementById("viewSource");
+  if (source) {
+    source.value = imageReady ? "image" : "placeholder";
+    source.onchange = () => {
+      document.getElementById("genHint").textContent = source.value === "image"
+        ? "将调用图片模型，按当前画风出图（会产生费用）。"
+        : "本地占位图，不调用模型、不花钱。";
+    };
+    source.onchange();
+  }
+  document.getElementById("regenBtn").textContent = isPromo
+    ? "↻ 按产品信息重新生成主体" : "↻ 按剧本重新生成角色";
+  document.getElementById("regenBtn").onclick = regenCharacters;
+  document.getElementById("genViewsBtn").onclick = generateViews;
+  document.getElementById("lockBtn").onclick = lockCasting;
+  render();
 }
 
-function renderChars(state) {
+function currentChar() {
+  return (S.characters || []).find((c) => c.character_id === currentCid);
+}
+
+function render() {
+  renderTabs();
+  renderViews();
+  renderChars();
+  const atGate = S.stage === "awaiting_casting_lock";
+  const btn = document.getElementById("lockBtn");
+  btn.disabled = !atGate;
+  btn.title = atGate ? "" : "需先完成剧本解析并生成形象";
+}
+
+function renderTabs() {
+  const host = document.getElementById("charTabs");
+  const chars = S.characters || [];
+  if (!chars.length) { host.textContent = "尚未从剧本解析出角色"; return; }
+  host.innerHTML = chars.map((c) => `
+    <button class="btn sm ${c.character_id === currentCid ? "primary" : ""}"
+      onclick="selectChar('${esc(c.character_id)}')">
+      ${esc(c.name)} <span class="mono">${esc(c.character_id)}</span> v${c.version}
+    </button>`).join("");
+}
+
+function selectChar(cid) { currentCid = cid; render(); }
+
+function xmlSafe(text) {
+  return String(text || "").replace(/[&<>]/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+  }[c]));
+}
+
+function makeViewSvg(character, view) {
+  const label = VIEW_LABELS[view];
+  const name = xmlSafe(character.name);
+  const hair = xmlSafe(character.spec.hair || "短发");
+  const wardrobe = xmlSafe(character.spec.wardrobe || "米色风衣");
+  const face = view === "back" ? "" : `
+    <ellipse cx="150" cy="112" rx="34" ry="42" fill="#f2cfae"/>
+    <circle cx="138" cy="108" r="3" fill="#333"/><circle cx="162" cy="108" r="3" fill="#333"/>
+    <path d="M140 132 Q150 139 160 132" stroke="#a66" stroke-width="2" fill="none"/>`;
+  const shape = view === "side"
+    ? '<ellipse cx="158" cy="112" rx="27" ry="42" fill="#f2cfae"/>'
+    : '<ellipse cx="150" cy="112" rx="34" ry="42" fill="#f2cfae"/>';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" viewBox="0 0 300 400">
+    <rect width="300" height="400" fill="#eef2f7"/>
+    <rect x="18" y="18" width="264" height="364" rx="16" fill="#fff" stroke="#dde4ee"/>
+    <text x="30" y="52" font-size="17" font-family="sans-serif" fill="#1f3864">${name} · ${label}</text>
+    ${view === "side" ? shape : ""}
+    ${face}
+    <path d="M112 154 Q150 176 188 154 L210 300 L90 300 Z" fill="#7d97b8"/>
+    <text x="30" y="336" font-size="13" font-family="sans-serif" fill="#6b7280">发型：${hair}</text>
+    <text x="30" y="358" font-size="13" font-family="sans-serif" fill="#6b7280">服装：${wardrobe}</text>
+    <text x="30" y="380" font-size="11" font-family="sans-serif" fill="#9aa3af">占位三视图 · 可上传替换</text>
+  </svg>`;
+  return "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svg)));
+}
+
+function renderViews() {
+  const host = document.getElementById("views");
+  const character = currentChar();
+  const views = (character && character.views) || {};
+  host.innerHTML = ["front", "side", "back"].map((view) => {
+    const src = views[view];
+    const body = src
+      ? `<img src="${src}" alt="${VIEW_LABELS[view]}" style="width:100%;height:100%;object-fit:cover" />`
+      : '<div class="box">未生成</div>';
+    return `<div class="view">
+      <div class="cap"><span>${VIEW_LABELS[view]}</span><span class="badge info">${VIEW_BADGES[view]}</span></div>
+      ${body}
+      <div class="view-actions">
+        <label class="btn sm">上传替换
+          <input type="file" accept="image/*" data-view="${view}" hidden />
+        </label>
+        <button class="btn sm ghost" onclick="clearView('${view}')">清除</button>
+      </div>
+    </div>`;
+  }).join("");
+  host.querySelectorAll("input[data-view]").forEach((input) => {
+    input.onchange = () => { if (input.files[0]) uploadView(input.dataset.view, input.files[0]); };
+  });
+}
+
+function renderChars() {
   const box = document.getElementById("chars");
-  const chars = state.characters || [];
+  const chars = S.characters || [];
   if (!chars.length) { box.textContent = "暂无角色"; return; }
-  box.innerHTML = `<table><thead><tr><th>角色</th><th>版本</th><th>槽位</th><th>状态</th></tr></thead><tbody>
-    ${chars.map((c) => `<tr>
-      <td><b>${c.name}</b> <span class="mono muted">${c.character_id}</span></td>
-      <td>v${c.version}</td>
-      <td class="muted">${Object.entries(c.spec).map(([k, v]) => `${k}:${v}`).join(" · ")}</td>
-      <td><span class="badge ok">已定板</span></td>
-    </tr>`).join("")}
-  </tbody></table>`;
+  box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>角色</th><th>版本</th><th>槽位</th><th>三视图</th></tr></thead><tbody>
+    ${chars.map((c) => {
+      const views = c.views || {};
+      const done = ["front", "side", "back"].filter((v) => views[v]).length;
+      return `<tr>
+        <td><b>${esc(c.name)}</b> <span class="mono muted">${esc(c.character_id)}</span></td>
+        <td>v${c.version}</td>
+        <td class="muted">${esc(Object.entries(c.spec).map(([k, v]) => `${k}:${v}`).join(" · "))}</td>
+        <td><span class="badge ${done === 3 ? "ok" : "wait"}">${done}/3 已就绪</span></td>
+      </tr>`;
+    }).join("")}
+  </tbody></table></div>`;
+}
+
+function saveLocalViews(c) {
+  const views = {};
+  for (const view of ["front", "side", "back"]) views[view] = makeViewSvg(c, view);
+  return api("/api/character/views", { character_id: c.character_id, views })
+    .then((state) => { S = state; render(); });
+}
+
+async function generateViews() {
+  const c = currentChar();
+  if (!c) { toast("请先解析剧本生成角色"); return; }
+  const source = document.getElementById("viewSource");
+  const useImage = source && source.value === "image";
+
+  if (useImage) {
+    const btn = document.getElementById("genViewsBtn");
+    btn.disabled = true; btn.textContent = "生成中…（约 30 秒）";
+    try {
+      S = await api("/api/character/views/generate", { character_id: c.character_id });
+      render();
+      const errs = S.view_errors || {};
+      const names = Object.keys(errs);
+      if (names.length) {
+        toast("部分视角失败：" + names.map((v) => v + "(" + errs[v] + ")").join("；") + "，已保留成功项");
+      } else {
+        toast("已按「" + (S.visual_style_label || "当前画风") + "」生成三视图", "ok");
+      }
+    } catch (e) {
+      toast("图片生成失败：" + e.message + "，已回退占位图");
+      await saveLocalViews(c);
+    } finally {
+      btn.disabled = false; btn.textContent = "生成三视图";
+    }
+    return;
+  }
+
+  await saveLocalViews(c);
+  toast("三视图占位图已生成（未调用图片模型）", "ok");
+}
+
+async function uploadView(view, file) {
+  if (file.size > 1_500_000) { toast("单张图片请控制在 1.5MB 以内"); return; }
+  try {
+    const url = await fileToDataUrl(file);
+    S = await api("/api/character/views", {
+      character_id: currentCid,
+      views: { [view]: url },
+    });
+    render();
+    toast(VIEW_LABELS[view] + " 已替换为你的图片", "ok");
+  } catch (e) { toast(e.message); }
+}
+
+async function clearView(view) {
+  try {
+    const c = currentChar();
+    const views = { ...(c.views || {}) };
+    delete views[view];
+    S = await api("/api/character/views", {
+      character_id: currentCid,
+      views,
+      replace: true,
+    });
+    render();
+    toast(VIEW_LABELS[view] + " 已清除", "ok");
+  } catch (e) { toast(e.message); }
+}
+
+async function regenCharacters() {
+  try {
+    if (S.project_type === "promo" && S.promo_spec) {
+      S = await api("/api/promo/plan", Object.assign({}, S.promo_spec, { fresh_project: false }));
+      toast("已按产品信息重新生成主体", "ok");
+    } else {
+      S = await api("/api/plan", {
+        script: S.script,
+        use_llm: true,
+        reset_characters: true,
+        visual_style: S.visual_style,
+      });
+      toast("已按剧本重新生成角色草案", "ok");
+    }
+    currentCid = (S.characters || [])[0]?.character_id || null;
+    render();
+  } catch (e) { toast(e.message); }
 }
 
 async function lockCasting() {

@@ -1,6 +1,18 @@
 /* 共享脚本：导航、请求、设置抽屉、提示 */
 
 const fmt = (n) => (typeof n === "number" ? n.toFixed(2) : n);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[c]));
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("图片读取失败"));
+    reader.readAsDataURL(file);
+  });
+}
 
 async function api(path, body) {
   const res = await fetch(path, {
@@ -59,6 +71,9 @@ const SETTINGS_FIELDS = [
   ["llm_base_url", "llmBase", "Base URL", "https://api.deepseek.com/v1", "text"],
   ["llm_api_key", "llmKey", "API Key", "sk-...", "password"],
   ["llm_model", "llmModel", "模型", "deepseek-chat", "text"],
+  ["image_base_url", "imageBase", "图片模型 Base URL", "用于生成人物三视图", "text"],
+  ["image_api_key", "imageKey", "图片模型 API Key", "不配置可选占位图", "password"],
+  ["image_model", "imageModel", "图片模型", "可选", "text"],
   ["video_base_url", "videoBase", "Base URL", "填入后用于生成链路", "text"],
   ["video_api_key", "videoKey", "API Key", "未接入时留空", "password"],
   ["video_model", "videoModel", "模型", "可选", "text"],
@@ -77,8 +92,13 @@ function mountSettings(state) {
         ${SETTINGS_FIELDS.slice(0, 3).map(fieldHTML).join("")}
       </div>
       <div class="group">
-        <div class="group-title">视频生成（预留）</div>
-        ${SETTINGS_FIELDS.slice(3).map(fieldHTML).join("")}
+        <div class="group-title">图片模型 <span class="tag">填好即生成三视图</span></div>
+        ${SETTINGS_FIELDS.slice(3, 6).map(fieldHTML).join("")}
+        <div class="muted" style="margin-top:2px">用于按第一步选定的画风生成人物三视图；不配置可选本地占位图跑通流程。</div>
+      </div>
+      <div class="group">
+        <div class="group-title">视频生成 <span class="tag">填好即启用真实调用</span></div>
+        ${SETTINGS_FIELDS.slice(6).map(fieldHTML).join("")}
       </div>
       <label class="check"><input type="checkbox" id="persistChk" checked /> 记住到本机（写入 .secrets.json，已 gitignore）</label>
       <div class="tip">留空不覆盖已保存的值；输入框里的 <span class="mono">****abcd</span> 表示已配置。</div>
@@ -95,6 +115,8 @@ function mountSettings(state) {
   document.getElementById("setClear").onclick = clearSettings;
   document.getElementById("llmModelProbe").onclick = () =>
     probeModels("llm", "llmBase", "llmKey", "llmModel");
+  document.getElementById("imageModelProbe").onclick = () =>
+    probeModels("image", "imageBase", "imageKey", "imageModel");
   document.getElementById("videoModelProbe").onclick = () =>
     probeModels("video", "videoBase", "videoKey", "videoModel");
   updateKeyPill(state);
@@ -146,9 +168,11 @@ async function probeModels(kind, baseId, keyId, modelId) {
 function updateKeyPill(state) {
   const pill = document.getElementById("keyPill");
   if (!pill || !state || !state.settings) return;
-  const ready = state.settings.llm_ready;
-  pill.textContent = ready ? "LLM 已配置" : "LLM 未配置（走兜底）";
-  pill.className = "badge " + (ready ? "ok" : "wait");
+  const st = state.settings;
+  const llm = st.llm_ready ? "LLM 已配置" : "LLM 兜底";
+  const video = st.video_ready ? "视频已接入" : "视频演示";
+  pill.textContent = llm + " · " + video;
+  pill.className = "badge " + (st.llm_ready ? "ok" : "wait");
 }
 
 function openSettings() {
@@ -173,20 +197,22 @@ async function saveSettings() {
     if (el) body[key] = el.value.trim();
   });
   try {
-    const state = await api("/api/settings", body);
-    window.STATE = Object.assign({}, window.STATE, { settings: state });
+    const full = await api("/api/settings", body);
+    // 后端返回完整 state（含 settings.masked），整份合并，不能只塞进 settings
+    window.STATE = Object.assign({}, window.STATE, full);
     updateKeyPill(window.STATE);
     closeSettings();
-    toast("已保存：后端已记住，不再读配置文件", "ok");
+    toast("已保存：重新打开设置仍会显示", "ok");
   } catch (e) { toast(e.message); }
 }
 
 async function clearSettings() {
   try {
-    const state = await api("/api/settings/clear", {});
-    window.STATE = Object.assign({}, window.STATE, { settings: state });
+    const full = await api("/api/settings/clear", {});
+    window.STATE = Object.assign({}, window.STATE, full);
     updateKeyPill(window.STATE);
     closeSettings();
+    toast("已清空配置", "ok");
   } catch (e) { toast(e.message); }
 }
 
